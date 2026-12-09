@@ -1,8 +1,12 @@
-import { defineEventHandler, getQuery, getRouterParam, readBody, setResponseStatus } from 'nitro/h3';
+import { defineEventHandler, getQuery, getRouterParam, readBody, setResponseHeader, setResponseStatus } from 'nitro/h3';
 
 export function bridgeVercelHandler(handler, { pathParam } = {}) {
   return defineEventHandler(async (event) => {
-    const req = event.node.req;
+    const req = {
+      method: event.req.method,
+      headers: Object.fromEntries(event.req.headers.entries()),
+      url: event.req.url,
+    };
     req.body = ['GET', 'HEAD'].includes(req.method) ? undefined : await readBody(event).catch(() => undefined);
     req.query = getQuery(event);
     if (pathParam) req.query.job_id = getRouterParam(event, pathParam);
@@ -10,7 +14,7 @@ export function bridgeVercelHandler(handler, { pathParam } = {}) {
     let responseBody = '';
     const res = {
       status(code) { statusCode = code; return this; },
-      setHeader(name, value) { event.node.res.setHeader(name, value); return this; },
+      setHeader(name, value) { setResponseHeader(event, name, value); return this; },
       json(value) { responseBody = JSON.stringify(value); return this; },
       send(value) { responseBody = typeof value === 'string' ? value : JSON.stringify(value); return this; },
       end(value = '') { responseBody = value; return this; },
