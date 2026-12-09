@@ -113,9 +113,9 @@ async function callGemini(apiKey, prompt) {
     .map(model => String(model.name || '').replace(/^models\//, '')));
   const priority = [
     process.env.GEMINI_MODEL,
-    'gemini-3.8-flash',
     'gemini-3.5-flash-lite',
     'gemini-3.1-flash-lite',
+    'gemini-3.8-flash',
     'gemini-2.5-flash',
   ].filter(Boolean);
   const candidates = [...new Set([...priority.filter(model => available.has(model)), ...[...available]
@@ -125,12 +125,20 @@ async function callGemini(apiKey, prompt) {
 
   const failures = [];
   for (const model of candidates) {
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }] }),
-      signal: AbortSignal.timeout(30_000),
-    });
+    let response;
+    try {
+      response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }] }),
+        signal: AbortSignal.timeout(60_000),
+      });
+    } catch (error) {
+      if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+        throw new FatalError(`Gemini generateContent timed out after 60s for ${model}.`);
+      }
+      throw new FatalError(`Gemini generateContent network failure for ${model}: ${String(error?.message || error).slice(0, 250)}`);
+    }
     if (response.ok) {
       const data = await response.json();
       const resultText = (data.candidates?.[0]?.content?.parts || []).map(part => part.text || '').join('\n').trim();
