@@ -1,4 +1,4 @@
-import handler from '../../../api/grok/health.mjs';
+import handler from '../../../legacy-api/grok/health.mjs';
 import { bridgeVercelHandler } from './_bridge.mjs';
 
 export default bridgeVercelHandler(handler);
