@@ -118,7 +118,7 @@ async function callGemini(apiKey, prompt) {
     'gemini-3.1-flash-lite',
     'gemini-2.5-flash',
   ].filter(Boolean);
-  const candidates = [...new Set([...priority.filter(model => available.has(model)), ...available
+  const candidates = [...new Set([...priority.filter(model => available.has(model)), ...[...available]
     .filter(model => /^gemini-\d/.test(model) && /flash/i.test(model))
     .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))])];
   if (!candidates.length) throw new FatalError('Gemini API key has no model available for generateContent.');
