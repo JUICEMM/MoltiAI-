@@ -85,21 +85,20 @@ async function deepSeekStrategy({metadata, competitors, manualDescription}) {
       hooks:['5句，每句自然且不是截斷標題'],
       storyboard:['0-3s','3-6s','6-10s','10-13s','13-15s'],
       ctas:['3句'],
-      scores:{hook:4,retention:4,density:4,cta:3,titleScore:4},
       competitorAnalysis:[{index:1,angle:'',hook:'',structure:'',takeaway:'',weakness:'',differentiation:''}],
       videoPrompt:'可直接用於15秒直式影片生成的完整 prompt'
     }
   });
   const response = await timeoutFetch('https://api.deepseek.com/chat/completions', {
     method:'POST', headers:{'content-type':'application/json',authorization:`Bearer ${process.env.DEEPSEEK_API_KEY}`},
-    body:JSON.stringify({model:process.env.DEEPSEEK_MODEL || 'deepseek-v4-flash',temperature:0.35,stream:false,response_format:{type:'json_object'},messages:[{role:'system',content:system},{role:'user',content:user}]})
+    body:JSON.stringify({model:process.env.DEEPSEEK_MODEL || 'deepseek-flash',temperature:0.35,stream:false,response_format:{type:'json_object'},messages:[{role:'system',content:system},{role:'user',content:user}]})
   }, 45000);
   if (!response.ok) throw new Error(`DeepSeek ${response.status}: ${await response.text()}`);
   const data = await response.json();
-  return cleanJson(data.choices?.[0]?.message?.content || '{}');
+  return {...cleanJson(data.choices?.[0]?.message?.content || '{}'), _model:data.model || process.env.DEEPSEEK_MODEL || 'deepseek-flash'};
 }
 
-const safeScore = (v, fallback=3) => Math.max(1, Math.min(5, Number(v) || fallback));
+const safeScore = (v) => { const n=Number(v); return Number.isFinite(n) && n >= 1 && n <= 5 ? n : undefined; };
 const stringifyContent = (value) => {
   if (value == null) return '';
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value).trim();
@@ -158,7 +157,11 @@ export default async function handler(req,res) {
 
   let ai;
   try { ai = await deepSeekStrategy({metadata, competitors, manualDescription:String(description)}); }
-  catch (error) { ai = fallbackStrategy(metadata, String(description)); }
+  catch (error) {
+    const message = error instanceof Error ? error.message.slice(0,400) : 'DeepSeek request failed';
+    console.error('[MoltiAI video analysis / DeepSeek]',message);
+    return res.status(process.env.DEEPSEEK_API_KEY ? 502 : 503).json({error:'DeepSeek 分析未完成；沒有產生 AI 分析結果。',detail:message,engine:'DeepSeek',model:process.env.DEEPSEEK_MODEL || 'deepseek-flash'});
+  }
 
   const deterministic = fallbackStrategy(metadata, String(description));
   const hooks = asStrings(ai.hooks,5); const storyboard = asStrings(ai.storyboard,5); const ctas = asStrings(ai.ctas,3);
@@ -179,7 +182,7 @@ export default async function handler(req,res) {
   const platform = metadata.platform || detectPlatform(String(url));
   const platformLabel = platformLabels[platform] || platformLabels.unknown;
   return res.status(200).json({
-    platform, platformLabel, url:String(url),
+    platform, platformLabel, url:String(url), engine:'DeepSeek', model:ai._model || process.env.DEEPSEEK_MODEL || 'deepseek-flash',
     confidence: competitors.length >= 3 ? 'high' : competitors.length ? 'medium' : (platform === 'youtube' ? 'medium' : 'fallback'),
     metadata,
     metadataPlan: platform === 'youtube'
@@ -191,10 +194,10 @@ export default async function handler(req,res) {
     hooks: ai.hooks.slice(0,5),
     storyboard: ai.storyboard.slice(0,5),
     ctas: ai.ctas.slice(0,3),
-    scores:{
-      hook:safeScore(ai.scores?.hook,4), retention:safeScore(ai.scores?.retention,4), density:safeScore(ai.scores?.density,3),
-      cta:safeScore(ai.scores?.cta,3), titleScore:safeScore(ai.scores?.titleScore,4),
-    },
+    scores:ai.scores && typeof ai.scores === 'object' ? {
+      hook:safeScore(ai.scores.hook), retention:safeScore(ai.scores.retention), density:safeScore(ai.scores.density),
+      cta:safeScore(ai.scores.cta), titleScore:safeScore(ai.scores.titleScore),
+    } : undefined,
     videoPrompt:ai.videoPrompt,
     topic:ai.topic,
     evidence:{verifiedCompetitors:competitors.length, mode:competitorData.mode || '', sourceTitle:metadata.title || ''},

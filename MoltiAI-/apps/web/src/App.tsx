@@ -39,6 +39,8 @@ type Department = 'management' | 'sales' | 'marketing' | 'social' | 'customer' |
 type Platform = 'youtube' | 'instagram' | 'facebook' | 'tiktok' | 'douyin' | 'xiaohongshu' | 'other' | 'unknown';
 
 type AnalysisResult = {
+  engine?: string;
+  model?: string;
   platform: Platform;
   platformLabel: string;
   url: string;
@@ -198,10 +200,9 @@ const buildFallbackAnalysis = (url: string, title: string, description: string):
     '13-15s：只留一個 CTA：留言、私訊、預約或進入生成影片。',
   ];
   return {
-    platform, platformLabel, url, confidence: platform === 'youtube' ? 'high' : platform === 'unknown' ? 'fallback' : 'medium',
-    metadataPlan: metadataPlan(platform),
-    comparisons: ['痛點開場型：同題材先講失敗原因，再給 3 步解法', '教學型：以實作流程取代產品介紹', '案例證明型：用 Before / After 與結果數字建立信任'],
-    scores: {hook: 4, retention: 4, density: 4, cta: 3, titleScore: 4},
+    platform, platformLabel, url, confidence: 'fallback',
+    engine: '本機規則（非 AI）', metadataPlan: `本機規則草稿（未呼叫 DeepSeek）｜${metadataPlan(platform)}`,
+    comparisons: ['DeepSeek 未完成分析；目前沒有產生經驗證的競品對照資料。'],
     strengths: ['主題可直接拆成 15 秒「Hook → 痛點 → 方法 → CTA」。', '可做 3 種開場 A/B 測試，不需要重拍完整影片。', '分析結果可直接接到影片生成器。'],
     risks: ['只貼網址不一定能取得完整字幕與畫面內容，必要時需補標題 / 描述。', '商用重製前仍須確認圖片、音樂、人物與原始素材授權。'],
     hooks, storyboard,
@@ -210,7 +211,7 @@ const buildFallbackAnalysis = (url: string, title: string, description: string):
   };
 };
 
-const buildReport = (result: AnalysisResult, contact: ContactInfo, title: string, description: string) => `MoltiAI 短影音策略分析報告\n\n一、客戶資料\n公司：${contact.companyName || '未填'}\n聯絡人：${contact.contactName || '未填'}\n電話：${contact.phone || '未填'}\nEmail：${contact.email || '未填'}\n\n二、分析來源\n平台：${result.platformLabel}\n網址：${result.url || '未提供'}\n標題：${title || '未提供'}\n補充：${description || '未提供'}\n可信度：${result.confidence}\n\n三、Metadata / API 策略\n${result.metadataPlan}\n\n四、診斷分數\n${result.scores ? `Hook ${result.scores.hook}/5｜留存 ${result.scores.retention}/5｜密度 ${result.scores.density}/5｜CTA ${result.scores.cta}/5｜標題 ${result.scores.titleScore}/5` : '未量化'}\n\n五、優勢\n${result.strengths.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n六、同題材對照組\n${(result.comparisons || []).map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n七、Hook\n${result.hooks.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n八、15 秒分鏡\n${result.storyboard.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n九、CTA\n${result.ctas.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n十、下一步\n以第一個 Hook 製作 15 秒直式短影音，至少測 3 個開頭版本，並用前三秒停留率、完播率、點擊或詢問率判斷。\n\n--\n瞬影科技 MoltiAI｜www.moltiai.com`;
+const buildReport = (result: AnalysisResult, contact: ContactInfo, title: string, description: string) => `MoltiAI 短影音策略分析報告\n\n引擎：${result.engine || 'DeepSeek'}${result.model ? `（${result.model}）` : ''}\n\n一、客戶資料\n公司：${contact.companyName || '未填'}\n聯絡人：${contact.contactName || '未填'}\n電話：${contact.phone || '未填'}\nEmail：${contact.email || '未填'}\n\n二、分析來源\n平台：${result.platformLabel}\n網址：${result.url || '未提供'}\n標題：${title || '未提供'}\n補充：${description || '未提供'}\n可信度：${result.confidence}\n\n三、Metadata / API 策略\n${result.metadataPlan}\n\n四、診斷分數\n${result.scores ? `Hook ${result.scores.hook}/5｜留存 ${result.scores.retention}/5｜密度 ${result.scores.density}/5｜CTA ${result.scores.cta}/5｜標題 ${result.scores.titleScore}/5` : '未量化'}\n\n五、優勢\n${result.strengths.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n六、同題材對照組\n${(result.comparisons || []).map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n七、Hook\n${result.hooks.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n八、15 秒分鏡\n${result.storyboard.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n九、CTA\n${result.ctas.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n十、下一步\n以第一個 Hook 製作 15 秒直式短影音，至少測 3 個開頭版本，並用前三秒停留率、完播率、點擊或詢問率判斷。\n\n--\n瞬影科技 MoltiAI｜www.moltiai.com`;
 
 const escapePdf = (text: string) => text.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
 const downloadSimplePdf = (text: string, filename: string) => {
@@ -310,12 +311,13 @@ function AgentsPage({runs, setRuns}: {runs: AgentRun[]; setRuns: React.Dispatch<
     if (!prompt.trim()) return; setLoading(true); setOutput('');
     let text = ''; let mode: AgentRun['mode'] = 'AI';
     try {
-      const res = await fetch('/api/agents/run', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({agentId: selected.id, agentName: selected.name, prompt})});
-      if (!res.ok) throw new Error(await res.text());
-      const data = await res.json() as {output?: string; text?: string}; text = data.output || data.text || '';
+      const res = await fetch('/api/agents/run', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({agentId: selected.id, agentName: selected.name, prompt, provider: 'chatgpt'})});
+      const data = await res.json() as {output?: string; text?: string; provider?: string; model?: string; error?: string};
+      if (!res.ok || data.provider !== 'deepseek') throw new Error(data.error || 'DeepSeek 沒有完成這項任務');
+      text = `引擎：DeepSeek（${data.model || 'deepseek-flash'}）\n\n${data.output || data.text || ''}`;
       if (!text) throw new Error('AI 沒有回傳內容');
-    } catch {
-      mode = 'fallback'; text = localAgentOutput(selected, prompt);
+    } catch (error) {
+      mode = 'fallback'; text = `【DeepSeek 未完成｜本機流程草稿，不是 AI 回覆】\n${error instanceof Error ? error.message : 'DeepSeek 暫時無法使用'}\n\n${localAgentOutput(selected, prompt)}`;
     }
     const item: AgentRun = {id: crypto.randomUUID(), agentId: selected.id, agentName: selected.name, prompt, output: text, createdAt: new Date().toISOString(), mode};
     setRuns((current) => [item, ...current].slice(0, 50)); setOutput(text); setLoading(false);
@@ -349,11 +351,11 @@ function AnalyzeUrl({onBack, onGenerate}: {onBack: () => void; onGenerate: (prom
   const analyze = async () => {
     if (!canAnalyze) return; setStatus('loading'); setError('');
     try {
-      const response = await fetch(`${workerUrl}/analyze`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({url, title, description})});
+      const response = await fetch('/api/video/analyze', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({url, title, description})});
       if (!response.ok) throw new Error(await response.text());
       setResult(await response.json() as AnalysisResult); setStatus('idle');
     } catch (e) {
-      setResult(buildFallbackAnalysis(url, title, description)); setStatus('error'); setError(e instanceof Error ? `後端暫時無法取得資料，已改用本地策略分析：${e.message}` : '已改用本地策略分析');
+      setResult(buildFallbackAnalysis(url, title, description)); setStatus('error'); setError(e instanceof Error ? `DeepSeek 未完成分析。以下僅為本機規則草稿，並非 AI 結果：${e.message}` : 'DeepSeek 未完成分析；以下僅為本機規則草稿，並非 AI 結果。');
     }
   };
   const report = result ? buildReport(result, contact, title, description) : '';
