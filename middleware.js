@@ -15,4 +15,7 @@ export default async function middleware(request) {
   });
 }
 
-export const config = {matcher: '/((?!api/video/competitors).*)'};
+export const config = {
+  runtime: 'nodejs',
+  matcher: '/((?!api/video/competitors).*)',
+};
