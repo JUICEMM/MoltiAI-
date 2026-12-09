@@ -70,7 +70,7 @@ export async function targets() {
       }
       const response = await fetch(url, { headers, signal: AbortSignal.timeout(5000) });
       if (!response.ok) return [target, false];
-      if (target === 'codex' || target === 'copilot') {
+      if ((target === 'codex' && process.env.CODEX_TASK_SERVICE_URL && process.env.CODEX_TASK_SERVICE_TOKEN) || target === 'copilot') {
         const data = await response.json();
         return [target, data?.ok === true];
       }
