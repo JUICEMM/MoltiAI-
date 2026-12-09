@@ -1,3 +1,5 @@
+import { FatalError } from 'workflow';
+
 const REVIEW_ONLY_RULES = `You are an analysis-only assistant called through MoltiAI. This request is review_only. Return text only. Do not send email, create drafts, write CRM or Calendar, change schedules, publish content, or trigger external side effects. Do not invent facts, sources, contacts, intent, or completed actions. Clearly label verified facts, assumptions, and missing information.`;
 
 export async function runGrokReview(input) {
@@ -74,32 +76,70 @@ async function callModel(target, prompt) {
   if (!apiKey) throw new Error(`${isGemini ? 'Gemini' : 'OpenAI'} API is not configured`);
 
   const model = isGemini
-    ? (process.env.GEMINI_MODEL || 'gemini-2.5-flash')
+    ? null
     : (target === 'codex'
       ? (process.env.OPENAI_MODEL_CODEX || 'gpt-5.1')
       : (process.env.OPENAI_MODEL_CHATGPT || 'gpt-5.1'));
-  const endpoint = isGemini
-    ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
-    : 'https://api.openai.com/v1/responses';
+  if (isGemini) return await callGemini(apiKey, prompt);
+
+  const endpoint = 'https://api.openai.com/v1/responses';
 
   const response = await fetch(endpoint, {
     method: 'POST',
-    headers: isGemini
-      ? { 'content-type': 'application/json', 'x-goog-api-key': apiKey }
-      : { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify(isGemini
-      ? { contents: [{ role: 'user', parts: [{ text: prompt }] }] }
-      : { model, input: prompt, max_output_tokens: 3000 }),
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({ model, input: prompt, max_output_tokens: 3000 }),
   });
 
   if (!response.ok) {
-    throw new Error(`${isGemini ? 'Gemini' : 'OpenAI'} API returned ${response.status}`);
+    const detail = await response.text().catch(() => '');
+    throw new Error(`OpenAI API returned ${response.status}${detail ? `: ${detail.slice(0, 300)}` : ''}`);
   }
 
   const data = await response.json();
-  const resultText = isGemini
-    ? (data.candidates?.[0]?.content?.parts || []).map(part => part.text || '').join('\n').trim()
-    : (data.output || []).flatMap(item => item.content || []).filter(item => item.type === 'output_text').map(item => item.text).join('\n').trim();
+  const resultText = (data.output || []).flatMap(item => item.content || []).filter(item => item.type === 'output_text').map(item => item.text).join('\n').trim();
   if (!resultText) throw new Error(`${isGemini ? 'Gemini' : 'OpenAI'} returned no text`);
   return { resultText, model };
+}
+
+async function callGemini(apiKey, prompt) {
+  const modelsResponse = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', {
+    headers: { 'x-goog-api-key': apiKey },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!modelsResponse.ok) throw new Error(`Gemini model discovery returned ${modelsResponse.status}`);
+  const { models = [] } = await modelsResponse.json();
+  const available = new Set(models
+    .filter(model => model.supportedGenerationMethods?.includes('generateContent'))
+    .map(model => String(model.name || '').replace(/^models\//, '')));
+  const priority = [
+    process.env.GEMINI_MODEL,
+    'gemini-3.8-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-3.1-flash-lite',
+    'gemini-2.5-flash',
+  ].filter(Boolean);
+  const candidates = [...new Set([...priority.filter(model => available.has(model)), ...available
+    .filter(model => /^gemini-\d/.test(model) && /flash/i.test(model))
+    .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))])];
+  if (!candidates.length) throw new FatalError('Gemini API key has no model available for generateContent.');
+
+  const failures = [];
+  for (const model of candidates) {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }] }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (response.ok) {
+      const data = await response.json();
+      const resultText = (data.candidates?.[0]?.content?.parts || []).map(part => part.text || '').join('\n').trim();
+      if (!resultText) throw new Error(`Gemini model ${model} returned no text`);
+      return { resultText, model };
+    }
+    const detail = await response.text().catch(() => '');
+    failures.push(`${model}: HTTP ${response.status}${detail ? ` ${detail.slice(0, 180)}` : ''}`);
+    if (response.status !== 404) throw new Error(`Gemini API returned ${response.status} for ${model}${detail ? `: ${detail.slice(0, 300)}` : ''}`);
+  }
+  throw new FatalError(`Gemini rejected all listed flash models for generateContent. ${failures.join('; ')}`);
 }
