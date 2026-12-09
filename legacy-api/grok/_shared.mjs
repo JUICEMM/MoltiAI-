@@ -34,8 +34,9 @@ export function readJobId(jobId) {
 }
 
 function configuredTargets() {
+  const hasCodexService = Boolean(process.env.CODEX_TASK_SERVICE_URL && process.env.CODEX_TASK_SERVICE_TOKEN);
   return {
-    codex: Boolean(process.env.CODEX_TASK_SERVICE_URL && process.env.CODEX_TASK_SERVICE_TOKEN),
+    codex: hasCodexService || Boolean(process.env.OPENAI_API_KEY),
     chatgpt: Boolean(process.env.OPENAI_API_KEY),
     gemini: Boolean(process.env.GEMINI_API_KEY),
     copilot: Boolean(process.env.COPILOT_SERVICE_URL && process.env.COPILOT_SERVICE_TOKEN),
@@ -57,8 +58,15 @@ export async function targets() {
         headers.authorization = `Bearer ${process.env.OPENAI_API_KEY}`;
       } else {
         const prefix = target === 'codex' ? 'CODEX_TASK' : 'COPILOT_SERVICE';
-        url = `${process.env[`${prefix}_URL`].replace(/\/$/, '')}/health`;
-        headers.authorization = `Bearer ${process.env[`${prefix}_TOKEN`]}`;
+        const serviceUrl = process.env[`${prefix}_URL`];
+        const serviceToken = process.env[`${prefix}_TOKEN`];
+        if (serviceUrl && serviceToken) {
+          url = `${serviceUrl.replace(/\/$/, '')}/health`;
+          headers.authorization = `Bearer ${serviceToken}`;
+        } else {
+          url = 'https://api.openai.com/v1/models';
+          headers.authorization = `Bearer ${process.env.OPENAI_API_KEY}`;
+        }
       }
       const response = await fetch(url, { headers, signal: AbortSignal.timeout(5000) });
       if (!response.ok) return [target, false];

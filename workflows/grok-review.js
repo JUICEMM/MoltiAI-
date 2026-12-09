@@ -45,6 +45,8 @@ async function generateReview(input) {
       status: 'done',
       provider: input.target === 'gemini' ? 'Google Gemini API'
         : input.target === 'chatgpt' ? 'OpenAI Responses API'
+          : input.target === 'codex' && !(process.env.CODEX_TASK_SERVICE_URL && process.env.CODEX_TASK_SERVICE_TOKEN)
+            ? 'OpenAI Agents API (Codex harness)'
           : `${input.target} configured task service`,
       model: result.model,
       created_at: createdAt,
@@ -55,6 +57,10 @@ async function generateReview(input) {
 }
 
 async function callModel(target, prompt) {
+  if (target === 'codex' && !(process.env.CODEX_TASK_SERVICE_URL && process.env.CODEX_TASK_SERVICE_TOKEN) && process.env.OPENAI_API_KEY) {
+    return await callCodexAgent(process.env.OPENAI_API_KEY, prompt);
+  }
+
   if (target === 'codex' || target === 'copilot') {
     const prefix = target === 'codex' ? 'CODEX_TASK' : 'COPILOT_SERVICE';
     const serviceUrl = process.env[`${prefix}_URL`];
@@ -78,8 +84,8 @@ async function callModel(target, prompt) {
   const model = isGemini
     ? null
     : (target === 'codex'
-      ? (process.env.OPENAI_MODEL_CODEX || 'gpt-5.1')
-      : (process.env.OPENAI_MODEL_CHATGPT || 'gpt-5.1'));
+      ? (process.env.OPENAI_MODEL_CODEX || 'gpt-6-astra')
+      : (process.env.OPENAI_MODEL_CHATGPT || 'gpt-6.2-sol'));
   if (isGemini) return await callGemini(apiKey, prompt);
 
   const endpoint = 'https://api.openai.com/v1/responses';
@@ -99,6 +105,70 @@ async function callModel(target, prompt) {
   const resultText = (data.output || []).flatMap(item => item.content || []).filter(item => item.type === 'output_text').map(item => item.text).join('\n').trim();
   if (!resultText) throw new Error(`${isGemini ? 'Gemini' : 'OpenAI'} returned no text`);
   return { resultText, model };
+}
+
+async function callCodexAgent(apiKey, prompt) {
+  const model = process.env.OPENAI_MODEL_CODEX || 'gpt-6-astra';
+  const response = await fetch('https://api.openai.com/v1/agents/sessions', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${apiKey}`,
+      'OpenAI-Beta': 'agents=v1',
+    },
+    body: JSON.stringify({
+      agent: {
+        model,
+        instructions: `${REVIEW_ONLY_RULES} Do not use tools, run commands, create or modify files, or take any external action. Return only a text review.`,
+      },
+      environment: { type: 'none' },
+      input: prompt,
+      stream: true,
+    }),
+    signal: AbortSignal.timeout(60_000),
+  });
+
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw new Error(`OpenAI Agents API returned ${response.status}${detail ? `: ${detail.slice(0, 300)}` : ''}`);
+  }
+  if (!response.body) throw new Error('OpenAI Agents API returned no event stream');
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let text = '';
+  let completed = false;
+  const handleEvent = (line) => {
+    if (!line.startsWith('data:')) return;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === '[DONE]') return;
+    let event;
+    try { event = JSON.parse(payload); } catch { return; }
+    if (event.type === 'agent.session.turn.output_text.delta') text += event.delta || '';
+    if (event.type === 'agent.session.turn.output_text.done') text = event.text || text;
+    if (event.type === 'agent.session.turn.failed' || event.type === 'agent.session.turn.cancelled' || event.type === 'agent.session.failed' || event.type === 'agent.session.environment.failed' || event.type === 'error') {
+      throw new Error(`OpenAI Codex agent ${event.type}${event.turn?.error?.message ? `: ${event.turn.error.message}` : event.error?.message ? `: ${event.error.message}` : ''}`);
+    }
+    if (event.type === 'agent.session.turn.completed') completed = true;
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() || '';
+      for (const line of lines) handleEvent(line);
+      if (done) break;
+    }
+    if (buffer) handleEvent(buffer);
+  } finally {
+    reader.releaseLock();
+  }
+  if (!completed) throw new Error('OpenAI Codex agent stream ended before the turn completed');
+  if (!text.trim()) throw new Error('OpenAI Codex agent completed without text output');
+  return { resultText: text.trim(), model };
 }
 
 async function callGemini(apiKey, prompt) {
