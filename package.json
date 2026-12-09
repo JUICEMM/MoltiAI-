@@ -19,6 +19,7 @@
     "@vercel/functions": "^3.12.2",
     "busboy": "1.6.0",
     "lucide-react": "0.468.0",
+    "nitro": "^3.0.261103-rc",
     "react": "19.0.0",
     "react-dom": "19.0.0",
     "remotion": "4.0.482",
