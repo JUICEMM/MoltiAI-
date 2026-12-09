@@ -16,6 +16,7 @@
   "dependencies": {
     "@remotion/cli": "4.0.482",
     "@remotion/media": "^4.0.482",
+    "@vercel/functions": "^3.12.2",
     "busboy": "1.6.0",
     "lucide-react": "0.468.0",
     "react": "19.0.0",
