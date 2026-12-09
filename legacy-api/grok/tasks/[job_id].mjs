@@ -28,7 +28,14 @@ export default async function handler(req, res) {
       result.result_text = value.result_text;
       result.receipt = value.receipt;
     } else if (workflowStatus === 'failed' || workflowStatus === 'cancelled') {
-      result.error = 'Workflow failed or was cancelled. Inspect the Vercel Workflow run trace for details.';
+      const failure = await run.returnValue.then(() => null, error => error);
+      const cause = failure?.cause;
+      const message = typeof cause === 'string' ? cause : cause?.message || failure?.message;
+      result.error = String(message || 'Workflow failed or was cancelled. Inspect the Vercel Workflow run trace for details.')
+        .replace(/AIza[0-9A-Za-z_-]{30,}/g, '[redacted]')
+        .replace(/sk-[A-Za-z0-9_-]{24,}/g, '[redacted]')
+        .slice(0, 500);
+      if (failure?.errorCode) result.error_code = failure.errorCode;
     }
     return json(res, 200, result);
   } catch (error) {
