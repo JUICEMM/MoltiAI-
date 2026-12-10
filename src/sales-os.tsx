@@ -1,7 +1,6 @@
 import {useEffect, useMemo, useState} from 'react';
 import {
   Activity,
-  ArrowRight,
   BadgeCheck,
   BarChart3,
   Building2,
@@ -24,7 +23,6 @@ import {
   Sparkles,
   Target,
   UserRoundSearch,
-  Users,
   X,
 } from 'lucide-react';
 import './sales-os.css';

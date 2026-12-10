@@ -45,8 +45,8 @@ async function probeGemini() {
       signal: AbortSignal.timeout(60_000),
     });
   } catch (error) {
-    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') throw new Error(`Gemini generateContent timed out after 60s for ${model}.`);
-    throw new Error(`Gemini generateContent network failure for ${model}: ${String(error?.message || error).slice(0, 250)}`);
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') throw new Error(`Gemini generateContent timed out after 60s for ${model}.`, { cause: error });
+    throw new Error(`Gemini generateContent network failure for ${model}: ${String(error?.message || error).slice(0, 250)}`, { cause: error });
   }
   if (!response.ok) {
     const detail = await response.text().catch(() => '');

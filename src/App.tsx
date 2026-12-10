@@ -14,7 +14,6 @@ import {
   FileVideo,
   GraduationCap,
   LayoutDashboard,
-  Link2,
   Megaphone,
   Music,
   Play,
@@ -309,7 +308,7 @@ function AgentsPage({runs, setRuns}: {runs: AgentRun[]; setRuns: React.Dispatch<
   const choose = (agent: Agent) => { setSelected(agent); setPrompt(agent.samplePrompt); setOutput(''); };
   const run = async () => {
     if (!prompt.trim()) return; setLoading(true); setOutput('');
-    let text = ''; let mode: AgentRun['mode'] = 'AI';
+    let text: string; let mode: AgentRun['mode'] = 'AI';
     try {
       const res = await fetch('/api/agents/run', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({agentId: selected.id, agentName: selected.name, prompt, provider: 'chatgpt'})});
       const data = await res.json() as {output?: string; text?: string; provider?: string; model?: string; error?: string};

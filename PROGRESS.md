@@ -14,7 +14,7 @@
 | # | 內容 | 狀態 |
 |---|---|---|
 | 1 | `PROGRESS.md`（本檔）＋ 基準紀錄 ＋ 補 `.gitignore` | 已完成 |
-| 2 | 工具鏈：修 lock 使 `npm ci` 成功；前端整併到根 `src/`；單一 strict tsconfig；ESLint flat config；Vitest；`typecheck`／`lint`／`test` scripts；`build` 先跑 typecheck＋lint；`npm test` 不打線上端點 | 規劃中 |
+| 2 | 工具鏈：修 lock 使 `npm ci` 成功；前端整併到根 `src/`；單一 strict tsconfig；ESLint flat config；Vitest；`typecheck`／`lint`／`test` scripts；`build` 先跑 typecheck＋lint；`npm test` 不打線上端點 | 已完成（見下方「第 2 段紀錄」） |
 | 3 | Repo 清理：移除 log 與殘留檔；gitleaks 掃完整 git 歷史（只回報數量與位置） | 規劃中 |
 | 4 | 授權：共用授權模組、Google 登入四端點、簽章 session cookie、所有 `/api/**` 授權、middleware、CORS、安全標頭、`GET /api/v2/health` | 規劃中 |
 | 5 | Neon：`task_audit`、`usage_counters`、migrations；`services/` 預算護欄骨架 | 規劃中 |
@@ -60,6 +60,20 @@
 - Neon 免費資料庫（建議經 Vercel 整合）→ `DATABASE_URL`。
 - Render worker：`WORKER_SHARED_SECRET` 設定與重新部署（第 6 段完成後）。
 
+## 第 2 段紀錄（工具鏈）
+
+- 前端從 `MoltiAI-/apps/web/src/` 以 `git mv` 移到根 `src/`；`index.html` 改載入 `/src/App.tsx`；刪除根 `App.tsx` 單行轉接、根 `vite-env.d.ts`（重複）、`MoltiAI-/apps/web/tsconfig.json`。
+- 根 `tsconfig.json`：`strict`，`include` 為 `src`、`server`、`services`、`scripts`、`tests`、`vitest.config.ts`（`allowJs:false`，既有 `.mjs` 不在型別檢查範圍；第 4 段起新程式用 `.ts`）。
+- ESLint 10 flat config（`eslint.config.js`）＋ `typescript-eslint` ＋ `eslint-plugin-react-hooks`；`npm run lint` = `eslint . --max-warnings=0`。忽略 `MoltiAI-/**`（worker 原型，第 6 段處理）與 `public/**`（三支補丁腳本，第 7 段移除）。`no-empty` 允許空 catch（既有 legacy 程式風格）。
+- 修 lint 錯誤：移除未用 import、`let text: string`、legacy 正則多餘跳脫、Gemini health 錯誤補 `cause`。
+- 移除 Next.js 殘留（未被引用，只出現在 `.tsbuildinfo`）：`validator.ts`、`routes.d.ts`、`cache-life.d.ts`；移除根目錄重複的 `competitor-fix.js`（`index.html` 載入的是 `public/` 版本）。
+- Vitest 5（`vitest.config.ts`）；`npm test` = `vitest run`；新增 `tests/no-network.test.ts` 防止 `npm test` 再指向 production smoke。原腳本保留為 `npm run smoke:production`（**會打 production、有副作用，只能人工決定是否執行**）。
+- `build` = `npm run typecheck && npm run lint && vite build`。
+- `package.json`：移除指向不存在檔案的 `worker`、`create-video`、`render`、`studio` scripts；`dev`／`preview` 改綁 `127.0.0.1`。
+- lock 重新產生：補上 `@emnapi/*`，加入新 devDependencies。
+- 新增套件（全部免費開源，devDependencies）：`eslint`、`@eslint/js`、`typescript-eslint`、`eslint-plugin-react-hooks`、`globals`、`vitest`。
+- 本機 Node 升級到 v22.24.0（滿足 nitro `>=22.22.0`）。
+
 ## 下一步
 
-- 第 2 段：工具鏈。
+- 第 3 段：Repo 清理＋gitleaks 歷史掃描。

@@ -4,14 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
-    "build": "vite build",
-    "test": "node scripts/test-production.mjs",
-    "preview": "vite preview --host 0.0.0.0",
-    "studio": "remotion studio",
-    "render": "remotion render PromptImagesVertical out/prompt-images-vertical.mp4",
-    "create-video": "node scripts/create-video.mjs",
-    "worker": "node scripts/worker-server.mjs"
+    "dev": "vite --host 127.0.0.1",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint . --max-warnings=0",
+    "test": "vitest run",
+    "build": "npm run typecheck && npm run lint && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "smoke:production": "node scripts/test-production.mjs"
   },
   "dependencies": {
     "@remotion/cli": "4.0.482",
@@ -28,9 +27,15 @@
     "zod": "4.3.6"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/node": "22.12.0",
     "@types/react": "19.0.8",
     "@types/react-dom": "19.0.3",
-    "typescript": "5.8.3"
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "typescript": "5.8.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
   }
 }
