@@ -27,11 +27,15 @@ Maintain MoltiAI as one multi-tenant Enterprise AI Workspace with an integrated 
 
 ## Required checks
 
-1. Type-check `MoltiAI-/apps/web/tsconfig.json`.
-2. Build the root Vite application.
-3. Verify sign-in, Sales OS, Agent, and Video Factory navigation.
-4. Verify one lead through qualification, research, draft, follow-up, reply intent, proposal, won, and delivery.
-5. Confirm no console errors and preserve `/api/agents/run` behavior.
+1. `npm run typecheck` (root strict `tsconfig.json`; 0 errors).
+2. `npm run lint` (0 errors, 0 warnings).
+3. `npm test` (Vitest unit tests only; must never call live or production endpoints).
+4. `npm run build` (runs typecheck and lint, then `vite build`).
+5. Verify sign-in, Sales OS, Agent, and Video Factory navigation.
+6. Verify one lead through qualification, research, draft, follow-up, reply intent, proposal, won, and delivery.
+7. Confirm no console errors and preserve `/api/agents/run` behavior.
+
+Never run `npm run smoke:production` or any command that calls the production site without explicit approval.
 
 ## Data guardrails
 
