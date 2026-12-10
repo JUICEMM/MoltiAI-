@@ -15,9 +15,9 @@
 |---|---|---|
 | 1 | `PROGRESS.md`（本檔）＋ 基準紀錄 ＋ 補 `.gitignore` | 已完成 |
 | 2 | 工具鏈：修 lock 使 `npm ci` 成功；前端整併到根 `src/`；單一 strict tsconfig；ESLint flat config；Vitest；`typecheck`／`lint`／`test` scripts；`build` 先跑 typecheck＋lint；`npm test` 不打線上端點 | 已完成（見下方「第 2 段紀錄」） |
-| 3 | Repo 清理：移除 log 與殘留檔；gitleaks 掃完整 git 歷史（只回報數量與位置） | 已完成（gitleaks 由總經理本機執行，結果見「第 3 段紀錄」；金鑰處置待 Michael 最後確認） |
-| 4 | 授權：共用授權模組、Google 登入四端點、簽章 session cookie、所有 `/api/**` 授權、middleware、CORS、安全標頭、`GET /api/v2/health` | 程式與單元測試完成（見「第 4 段紀錄」）；待 Michael 設定環境變數後於 Preview 實測 |
-| 5 | Neon：`task_audit`、`usage_counters`、migrations；`services/` 預算護欄骨架 | 規劃中 |
+| 3 | Repo 清理：移除 log 與殘留檔；gitleaks 掃完整 git 歷史（只回報數量與位置） | 已完成（gitleaks 由總經理本機執行，結果見「第 3 段紀錄」；Michael 已決定：Next.js 金鑰記錄為已失效、不改寫歷史） |
+| 4 | 授權：共用授權模組、Google 登入四端點、簽章 session cookie、所有 `/api/**` 授權、middleware、CORS、安全標頭、`GET /api/v2/health` | 已完成；總經理 2026-12-10 驗收 PASS（Preview 實測） |
+| 5 | Neon：`task_audit`、`usage_counters`、migrations；`services/` 預算護欄骨架；API 接上用量計數與稽核 | 程式與單元測試完成（見「第 5 段紀錄」）；待 Michael 提供 `DATABASE_URL` 並執行 migration 後實測 |
 | 6 | Render worker 授權（只寫程式與部署說明，不部署） | 規劃中 |
 | 7 | 前端：URL 路由、深色 tokens、側邊欄／手機選單、共用元件、登入頁、首頁中控台骨架、`/org`、移除三支補丁腳本與寫死資料、修 375px 溢出 | 規劃中 |
 | 8 | `scripts/accept/viewport.mjs`（Playwright 375／1440 截圖與 scrollWidth） | 規劃中 |
@@ -53,13 +53,16 @@
 
 - Preview 的 Google OAuth callback：**(a) 用分支固定網域登記一次**（2026-12-10）。
 - 非 allowlist 測試帳號：使用 Michael 提供的個人 Google 帳號（不寫在 repo）。
+- **`jose@5.10.0` 核准**（2026-12-10，經總經理轉達）。
+- **`.previewinfo`／`.rscinfo` 的 Next.js 金鑰：記錄為已失效（框架已改為 Nitro），不改寫 git 歷史**（2026-12-10，經總經理轉達）。
+- Vercel 已連 GitHub；Preview 分支固定網域 `molti-ai-git-v2-m0-security-foundation-dk6338-9131s-projects.vercel.app`，受 Vercel Authentication 保護。
 
 ## 待 Michael 提供（不阻擋第 2、3 段）
 
 - Google Cloud OAuth client（網頁應用程式）＋ Vercel Preview 環境變數：`GOOGLE_OAUTH_CLIENT_ID`、`GOOGLE_OAUTH_CLIENT_SECRET`、`GOOGLE_OAUTH_REDIRECT_URI`、`AUTH_ALLOWLIST`、`SESSION_SECRET`、`V2_MACHINE_TOKEN`。
   - `GOOGLE_OAUTH_REDIRECT_URI` 必須是 `https://<分支固定網域>/api/auth/google/callback`（路徑固定）；同一網址登記在 Google Cloud 的「已授權的重新導向 URI」。
   - `SESSION_SECRET`、`V2_MACHINE_TOKEN` 各自獨立隨機產生，至少 32 字元（建議 48 bytes 以上的隨機值），不可與 `GROK_API_TOKEN` 相同。
-- Neon 免費資料庫（建議經 Vercel 整合）→ `DATABASE_URL`。
+- Neon 免費資料庫（建議經 Vercel 整合）→ `DATABASE_URL`；之後執行 `npm run db:migrate`（第 5 段）。可選：`BUDGET_<SERVICE>_DAILY`／`_MONTHLY` 調整額度（未設定即用保守預設）。
 - Render worker：`WORKER_SHARED_SECRET` 設定與重新部署（第 6 段完成後）。
 
 ## 第 2 段紀錄（工具鏈）
@@ -132,8 +135,62 @@ Commits：`8224804`（文件）、`9ae3f7b`（共用授權模組）、`1c58aa8`�
 - CSP 尚未在瀏覽器實測；本機啟動 build 後的伺服器需權限核准，未執行，改以 h3 整合測試與檢查 build 輸出確認 middleware 與標頭已註冊。
 - 未對 Preview／Production 做任何呼叫；Google 實際登入待 OAuth client 建立後驗收。
 
+## 第 4 段驗收（2026-12-10）
+
+總經理於 Preview 實測 PASS：`/api/v2/health` 公開、未登入 401、Google 登入後 session 正確。
+
+## 第 5 段紀錄（Neon、預算護欄、用量與稽核，2026-12-10）
+
+Commits：`49d5e62`（migration＋資料存取層）、`7d0ef50`（預算護欄）、`340e75f`（API 接上計數與稽核、bridge 移出路由目錄）。每個 commit 皆單獨驗證（其餘變更暫存後）typecheck、lint、test、build 通過。
+
+**資料表**（`migrations/0001_task_audit_usage_counters.sql`；冪等、無種子資料）
+- `task_audit`：`id`、`workspace_id`、`occurred_at`、`route`、`services text[]`、`target`、`task_key`（≤200）、`status`、`http_status`、`actor_kind`（user／machine／anonymous）、`detail jsonb`（只放錯誤代碼與額度數字）。**不存 prompt、回應內容、email。** 索引 `(workspace_id, occurred_at)`、`(workspace_id, target, occurred_at)`。
+- `usage_counters`：PK `(workspace_id, service, usage_date)`，`count`、`updated_at`；`usage_date` 為台北日期；月用量＝當月加總。
+- `schema_migrations`：已套用的 migration id。
+
+**執行 migration**：在已設定 `DATABASE_URL` 的環境執行 `npm run db:migrate`（只讀行程環境變數、不讀 `.env`、不印出網址）；`npm run db:migrate -- --dry-run` 只列出內容、不連線。每個檔案一個 transaction，重跑安全。
+
+**程式**
+- `services/db/`：`client.ts`（只讀 `DATABASE_URL` 名稱；缺少或非 `postgres://` 視為未設定；Neon HTTP driver）、`task-audit.ts`、`usage-counters.ts`（`INSERT … ON CONFLICT … WHERE count < 日上限` 原子保留額度；月上限為快照檢查，高併發時最多超出同時進行中的請求數）。
+- `services/budget/`：`limits.ts`（額度設定檔）、`guard.ts`、`time.ts`（Asia/Taipei）。
+- `server/lib/metering.ts`＋`server/lib/legacy-bridge.mjs`：先過護欄再執行原 handler，結束後寫稽核。`workspace_id` 由伺服器依登入身分決定（目前單一工作區 `moltiai`），不接受前端傳入。
+
+**護欄規則**
+- 缺 `DATABASE_URL` → **503 `database_not_configured`**（「資料庫未設定（DATABASE_URL），需計費或耗用額度的動作已停止」），handler 不執行。
+- DB 錯誤 → 503 `budget_check_failed`（fail closed）。
+- 達上限 → **429 `budget_exceeded`「已達免費額度上限，需要 Michael 核准。」**，並寫一筆 `status=blocked_budget` 稽核（含服務、日／月、上限、已用）。
+- 80% 時加回應標頭 `x-budget-warning` 與 log。計數以「放行的嘗試次數」計（呼叫前保留，失敗也算，保守）。多服務請求先全部預檢，任一不足就不消耗其他額度。
+- 上限：環境變數 `BUDGET_<SERVICE>_DAILY`／`_MONTHLY`（例 `BUDGET_DEEPSEEK_DAILY`）；`BUDGET_DEFAULT_DAILY`／`_MONTHLY` 只能調低內建預設；無效值（負數、小數、>100000）採內建預設。內建預設（日／月）：deepseek 20／200、openai 10／100、gemini 20／300、youtube 30／500、render-worker 20／200、codex-service 10／100、copilot-service 10／100。
+
+**接上的端點**
+| 端點 | 計數服務 | 稽核 |
+|---|---|---|
+| `POST /api/agents/run`（有 prompt） | deepseek | 是 |
+| `POST /api/video/analyze` | deepseek；YouTube 網址加 render-worker＋youtube；其他網址加 render-worker | 是 |
+| `GET /api/video/competitors` | youtube | 是 |
+| `POST /api/grok/tasks` | chatgpt／codex→openai（codex 有 task service 時→codex-service）、gemini→gemini、copilot→copilot-service；只有 `GROK_API_TOKEN` 呼叫者且格式正確時才計數 | **一律稽核**（含被拒的請求；M0-d） |
+| `/api/smoke`、`/api/autopilot-smoke`（非 production、限機器） | render-worker | 是 |
+| 不計數：`GET /api/agents/run`（只回設定）、`GET /api/grok/health`（只查模型清單，不耗生成額度）、`GET /api/grok/tasks/:id`（讀狀態）、`/api/smoke-v2`、`/api/smoke-platforms`（只呼叫本站已計數的端點） | — | — |
+
+**順帶修正**：`server/api/grok/_bridge.mjs` 被 Nitro 註冊成路由 `/api/grok/_bridge`（無 default export，登入後打會 500）；移到 `server/lib/legacy-bridge.mjs`，並加測試防止 `server/api` 再出現 `_` 開頭或 `.d.mts` 檔。Agent 頁面可顯示 `{error:{message}}` 格式的錯誤（原本會顯示 `[object Object]`）。
+
+**新增套件**：`@neondatabase/serverless@1.2.2`（MIT、免費、零相依、約 440 KB）——**待 Michael 核准**。理由：Neon 官方 driver，走 HTTPS、無需連線池，適合 Vercel Functions；比 `pg` 少原生相依。Neon 本身用 free 方案。
+
+**測試**（`npm test`，全部 mock，不連網）：7 檔 83 項通過。新增：寫入稽核（不含 prompt／email）、計數累加、日／月上限拒絕且不累加、達上限寫 `blocked_budget`、缺 DB 時 503 且 handler 未執行、DB 錯誤 503、80% 警示、台北日期跨日／跨月、環境變數覆寫與無效值、h3 整合（200→200→429）。
+
+**建置警告（本機 `npm run build`）**
+1. `[nitro] WARN The rollup:before hook is deprecated` — 來自 `@workflow/nitro@5.0.20`（`workflow` 套件內部，已是最新版）。保留：無法在本 repo 修，不影響輸出；待上游更新。
+2. `i Ensure your production environment matches the builder OS and architecture (win32-x64)` — 追蹤到 `cbor-extract` 原生模組（`workflow` → `@workflow/world-vercel` → `cbor-x` 的選用加速）。只在 Windows 本機出現；Vercel 在 Linux 建置會帶對應的 Linux 版本。保留（資訊級）。
+3. 已修：`/api/grok/_bridge` 誤被註冊為路由（見上）。
+4. 未處理（範圍外）：`npm audit` 36 項（19 moderate／16 high／1 critical），來自 `zod`、`@remotion/*`、`@vercel/*` 間接相依，與本段新增套件無關；需另開卡評估（`audit fix --force` 會有破壞性升級）。Vercel 雲端建置記錄本機看不到，若有其他警告請提供建置記錄。
+
+**已知限制**
+- 尚未連真實資料庫；migration 未執行。
+- `/api/grok/tasks` 稽核記錄的是派工結果（queued／failed 等）；workflow 執行中的 running／done 仍只寫 log，M1 再接。
+- 預算護欄目前在 route 層（bridge）；M8a 建 `services/*.service.ts` 後，移到 service 層。
+
 ## 下一步
 
-- Michael 最後確認：`.previewinfo`／`.rscinfo` 的 Next.js 金鑰記錄為已失效、不改寫歷史。
-- Michael 設定 Vercel Preview 環境變數（見「待 Michael 提供」）後，於分支固定網域實測 M0-f／g／h。
-- 第 5 段（Neon、`task_audit`、`usage_counters`）待總經理派工。
+- Michael：核准 `@neondatabase/serverless`；建立 Neon free 資料庫並把 `DATABASE_URL` 設到 Vercel Preview（不要貼在聊天室）；由有權限的人在設好變數的環境執行 `npm run db:migrate`。
+- 設好後，總經理授權實測 M0-d（呼叫一次 `/api/grok/tasks` 後查 `task_audit`）與 M0-k（用低上限環境變數模擬達上限）。
+- 第 6 段（Render worker 授權）待總經理派工。
