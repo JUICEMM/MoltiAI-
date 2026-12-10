@@ -15,7 +15,7 @@
 |---|---|---|
 | 1 | `PROGRESS.md`（本檔）＋ 基準紀錄 ＋ 補 `.gitignore` | 已完成 |
 | 2 | 工具鏈：修 lock 使 `npm ci` 成功；前端整併到根 `src/`；單一 strict tsconfig；ESLint flat config；Vitest；`typecheck`／`lint`／`test` scripts；`build` 先跑 typecheck＋lint；`npm test` 不打線上端點 | 已完成（見下方「第 2 段紀錄」） |
-| 3 | Repo 清理：移除 log 與殘留檔；gitleaks 掃完整 git 歷史（只回報數量與位置） | 規劃中 |
+| 3 | Repo 清理：移除 log 與殘留檔；gitleaks 掃完整 git 歷史（只回報數量與位置） | 進行中：清理已完成；gitleaks 已安裝但執行被本機權限擋下，尚未產出報告（見「第 3 段紀錄」） |
 | 4 | 授權：共用授權模組、Google 登入四端點、簽章 session cookie、所有 `/api/**` 授權、middleware、CORS、安全標頭、`GET /api/v2/health` | 規劃中 |
 | 5 | Neon：`task_audit`、`usage_counters`、migrations；`services/` 預算護欄骨架 | 規劃中 |
 | 6 | Render worker 授權（只寫程式與部署說明，不部署） | 規劃中 |
@@ -74,6 +74,20 @@
 - 新增套件（全部免費開源，devDependencies）：`eslint`、`@eslint/js`、`typescript-eslint`、`eslint-plugin-react-hooks`、`globals`、`vitest`。
 - 本機 Node 升級到 v22.24.0（滿足 nitro `>=22.22.0`）。
 
+## 第 3 段紀錄（Repo 清理＋歷史掃描，2026-12-10）
+
+- 移除追蹤（`fccc974`）：`MoltiAI-/apps/web/web.log`、`web.err`、Next.js 建置殘留 `.previewinfo`、`.rscinfo`、`.tsbuildinfo`、`trace`、`trace-build`、`build-diagnostics.json`、`framework.json`。逐一 grep：除 `.gitignore`／文件外無任何引用；Vite＋Nitro 建置不讀這些檔。`.gitignore` 補 `/framework.json`、`.next/`、`next-env.d.ts`、`*.key`、`token.txt`、`gitleaks*.json`。
+- 移除（`2d04976`）：`push-to-github.ps1`、`UPLOAD_TO_GITHUB.md`（只互相引用，舊的手動上傳流程）。
+- **保留（不是重複檔）**：`MoltiAI-/apps/web/api/agents/run.mjs` 是 `/api/agents/run` 的實際實作，`legacy-api/agents/run.mjs` re-export 它，`server/api/agents/run.mjs` 再引用 legacy-api。第 4 段整併時再搬。
+- **保留待決定**：`MoltiAI-/apps/web/index.html`、`MoltiAI-/apps/web/package.json`、`MoltiAI-/package.json`＋lock（舊 monorepo workspace，根建置未引用，但 `MoltiAI-/README.md` 仍描述此結構）；根目錄 `remotion.config.ts`、`sample-input.json`（無程式引用，但 remotion CLI 會依慣例讀 `remotion.config.ts`）。
+- gitleaks 已用 winget 安裝（winget 回報已安裝、無更新）；`gitleaks git --redact ...` 執行時被本機 Claude Code 權限設定攔下（需人工核准），**尚未產出 gitleaks 報告**。
+- 補充掃描（`git log --all -G`，只輸出 commit 與檔名，不看內容；共 111 個 commit）：
+  - `sk-…`、`AIza…`、`ghp_…`、`github_pat_`、`AKIA…`、`xox?-`、私鑰標頭、一般 `api_key/secret/token/password = 長字串`：**0 筆**。
+  - Next.js 金鑰欄位（`encryption.key`／`previewModeSigningKey`）：**2 個檔**——`.previewinfo`、`.rscinfo`，於 `0450d87`（2026-06-25 "Add files via upload"）加入，`fccc974` 移除。公開 repo 歷史中仍可取得，視為已外洩；目前框架已非 Next.js，實際影響待 Michael 判斷。
+- 四個檢查（本機，`2d04976`）：`npm run typecheck` exit 0；`npm run lint` exit 0（0 warnings）；`npm test` 1 檔 1 測試通過；`npm run build` 成功（含 `/api/agents/run` 路由），build 後工作樹乾淨。
+
 ## 下一步
 
-- 第 3 段：Repo 清理＋gitleaks 歷史掃描。
+- 第 3 段收尾：由 Michael 在本機核准／執行 `gitleaks git --redact --no-banner --report-format json --report-path %TEMP%\gitleaks.json`（或放行該指令後由開發者重跑），只回報數量、規則、檔案、commit。
+- Michael 決定：`.previewinfo`／`.rscinfo` 的 Next.js 金鑰是否需處理（輪替無對象時可記錄為已失效）；是否改寫歷史（不建議，需 force push）；上列「保留待決定」的檔案。
+- 第 4 段（授權）待總經理派工。
