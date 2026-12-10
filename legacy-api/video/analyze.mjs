@@ -1,3 +1,5 @@
+import competitorsHandler from './competitors.js';
+
 const WORKER = process.env.VITE_VIDEO_WORKER_URL || 'https://molti-ai-worker.onrender.com';
 
 const platformLabels = {
@@ -25,11 +27,6 @@ const timeoutFetch = async (url, options={}, ms=30000) => {
   finally { clearTimeout(timer); }
 };
 
-const originFromReq = (req) => {
-  const host = req.headers['x-forwarded-host'] || req.headers.host || 'molti-ai-drab.vercel.app';
-  const proto = req.headers['x-forwarded-proto'] || 'https';
-  return `${proto}://${host}`;
-};
 
 const cleanJson = (text='') => {
   const cleaned = String(text).replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'').trim();
@@ -57,16 +54,25 @@ async function getMetadata(url, title, description) {
   return {url, platform, title: title || `${platformLabels[platform]} 參考內容`, channel:'', description: description || ''};
 }
 
-async function getCompetitors(origin, url, title) {
+// Calls the competitors handler in-process (no self HTTP call), so it no longer needs to bypass /api auth.
+async function getCompetitors(url, title) {
   if (detectPlatform(url) !== 'youtube') return {items:[], verified:false, mode:'not-applicable'};
+  let status = 200;
+  let body = null;
+  const res = {
+    status(code) { status = code; return this; },
+    setHeader() { return this; },
+    json(value) { body = value; return this; },
+    end() { return this; },
+  };
+  let timer;
   try {
-    const endpoint = new URL('/api/video/competitors', origin);
-    endpoint.searchParams.set('source', url);
-    if (title) endpoint.searchParams.set('q', title);
-    const response = await timeoutFetch(endpoint.toString(), {headers:{accept:'application/json'}}, 30000);
-    if (!response.ok) return {items:[], verified:false, mode:'error'};
-    return await response.json();
+    const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), 30000); });
+    await Promise.race([competitorsHandler({method:'GET', headers:{}, query:{source:url, ...(title ? {q:title} : {})}}, res), timeout]);
+    if (status < 200 || status >= 300 || !body) return {items:[], verified:false, mode:'error'};
+    return body;
   } catch { return {items:[], verified:false, mode:'timeout'}; }
+  finally { clearTimeout(timer); }
 }
 
 async function deepSeekStrategy({metadata, competitors, manualDescription}) {
@@ -144,15 +150,12 @@ const fallbackStrategy = (metadata, description='') => {
 
 export default async function handler(req,res) {
   res.setHeader('Cache-Control','no-store');
-  res.setHeader('Access-Control-Allow-Origin','*');
-  if (req.method === 'OPTIONS') return res.status(204).end();
   if (req.method !== 'POST') return res.status(405).json({error:'POST only'});
   const {url='', title='', description=''} = req.body || {};
   if (!String(url).trim() && !String(title).trim() && !String(description).trim()) return res.status(400).json({error:'url, title or description is required'});
 
-  const origin = originFromReq(req);
   const metadata = await getMetadata(String(url), String(title), String(description));
-  const competitorData = await getCompetitors(origin, String(url), String(title || metadata.title || ''));
+  const competitorData = await getCompetitors(String(url), String(title || metadata.title || ''));
   const competitors = Array.isArray(competitorData.items) ? competitorData.items.slice(0,3) : [];
 
   let ai;

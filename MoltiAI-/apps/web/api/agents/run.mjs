@@ -40,7 +40,7 @@ async function callDeepSeek(system,prompt) {
 }
 
 export default async function handler(req,res) {
-  res.setHeader('Cache-Control','no-store');res.setHeader('Access-Control-Allow-Origin','*');
+  res.setHeader('Cache-Control','no-store');
   if (req.method==='GET') return res.status(200).json({guestMode:true,engine:'DeepSeek',model:modelName(),configured:hasKey(),providers:Object.fromEntries(Object.keys(roleLabels).map((key)=>[key,hasKey()])),roleEngines:Object.fromEntries(Object.keys(roleLabels).map((key)=>[key,'DeepSeek'])),note:hasKey()?'All role requests run through DeepSeek.':'DeepSeek API key is not configured; AI runs are unavailable.'});
   if (req.method!=='POST') return res.status(405).json({error:'Method not allowed'});
   const {agentId='strategy',agentName='AI Agent',prompt='',provider='chatgpt'}=req.body||{};
