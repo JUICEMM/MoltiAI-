@@ -20,6 +20,9 @@ vidgo-video-prototype/out/
 trace
 trace-build
 build-diagnostics.json
+/framework.json
+.next/
+next-env.d.ts
 
 # Generated or uploaded local assets
 vidgo-video-prototype/public/uploads/
@@ -48,4 +51,7 @@ Thumbs.db
 .env.*
 !.env.example
 *.pem
+*.key
+token.txt
+gitleaks*.json
 *service-account*.json
