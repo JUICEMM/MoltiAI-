@@ -16,7 +16,7 @@
 | 1 | `PROGRESS.md`（本檔）＋ 基準紀錄 ＋ 補 `.gitignore` | 已完成 |
 | 2 | 工具鏈：修 lock 使 `npm ci` 成功；前端整併到根 `src/`；單一 strict tsconfig；ESLint flat config；Vitest；`typecheck`／`lint`／`test` scripts；`build` 先跑 typecheck＋lint；`npm test` 不打線上端點 | 已完成（見下方「第 2 段紀錄」） |
 | 3 | Repo 清理：移除 log 與殘留檔；gitleaks 掃完整 git 歷史（只回報數量與位置） | 已完成（gitleaks 由總經理本機執行，結果見「第 3 段紀錄」；金鑰處置待 Michael 最後確認） |
-| 4 | 授權：共用授權模組、Google 登入四端點、簽章 session cookie、所有 `/api/**` 授權、middleware、CORS、安全標頭、`GET /api/v2/health` | 規劃中 |
+| 4 | 授權：共用授權模組、Google 登入四端點、簽章 session cookie、所有 `/api/**` 授權、middleware、CORS、安全標頭、`GET /api/v2/health` | 程式與單元測試完成（見「第 4 段紀錄」）；待 Michael 設定環境變數後於 Preview 實測 |
 | 5 | Neon：`task_audit`、`usage_counters`、migrations；`services/` 預算護欄骨架 | 規劃中 |
 | 6 | Render worker 授權（只寫程式與部署說明，不部署） | 規劃中 |
 | 7 | 前端：URL 路由、深色 tokens、側邊欄／手機選單、共用元件、登入頁、首頁中控台骨架、`/org`、移除三支補丁腳本與寫死資料、修 375px 溢出 | 規劃中 |
@@ -57,6 +57,8 @@
 ## 待 Michael 提供（不阻擋第 2、3 段）
 
 - Google Cloud OAuth client（網頁應用程式）＋ Vercel Preview 環境變數：`GOOGLE_OAUTH_CLIENT_ID`、`GOOGLE_OAUTH_CLIENT_SECRET`、`GOOGLE_OAUTH_REDIRECT_URI`、`AUTH_ALLOWLIST`、`SESSION_SECRET`、`V2_MACHINE_TOKEN`。
+  - `GOOGLE_OAUTH_REDIRECT_URI` 必須是 `https://<分支固定網域>/api/auth/google/callback`（路徑固定）；同一網址登記在 Google Cloud 的「已授權的重新導向 URI」。
+  - `SESSION_SECRET`、`V2_MACHINE_TOKEN` 各自獨立隨機產生，至少 32 字元（建議 48 bytes 以上的隨機值），不可與 `GROK_API_TOKEN` 相同。
 - Neon 免費資料庫（建議經 Vercel 整合）→ `DATABASE_URL`。
 - Render worker：`WORKER_SHARED_SECRET` 設定與重新部署（第 6 段完成後）。
 
@@ -90,7 +92,48 @@
 - `AGENTS.md` 的 Required checks 已更新為目前實際指令：`npm run typecheck`、`npm run lint`、`npm test`、`npm run build`。
 - 四個檢查（本機，`2d04976`）：`npm run typecheck` exit 0；`npm run lint` exit 0（0 warnings）；`npm test` 1 檔 1 測試通過；`npm run build` 成功（含 `/api/agents/run` 路由），build 後工作樹乾淨。
 
+## 第 4 段紀錄（授權，2026-12-10）
+
+Commits：`8224804`（文件）、`9ae3f7b`（共用授權模組）、`1c58aa8`（Google 登入）、`07dc5a0`（全 `/api/**` 授權、health、安全標頭）。
+
+**架構**
+- `server/lib/auth/`：`config.ts`（只讀環境變數名稱；缺少即拒絕）、`crypto.ts`（HMAC 簽章、timing-safe 比對）、`session.ts`（簽章 session，12 小時）、`cookies.ts`、`google.ts`（OAuth＋ID token 驗證）、`handlers.ts`（登入端點）、`authorize.ts`（中央授權判斷）。
+- `server/middleware/00.auth.ts`：Nitro 全域 middleware，所有 `/api/**` 在 route handler 之前先過 `authorizeApiRequest`（權威檢查）。
+- `middleware.js`（Vercel 層，縱深防禦）：拿掉對 `/api/video/competitors` 的排除；只檢查 `/api/**` 有無憑證，無憑證 401。是否在 Nitro 部署上生效待 Preview 確認；不生效也不影響，權威檢查在 Nitro。
+
+**端點**
+| 端點 | 授權 |
+|---|---|
+| `GET /api/v2/health` | 公開；只回 `{ok, commit, builtAt}`（commit 取 `VERCEL_GIT_COMMIT_SHA`，build 時 fallback） |
+| `GET /api/auth/google/start` | 公開；產生 `state`、`nonce`、PKCE S256，簽章交易 cookie（10 分鐘）後導向 Google |
+| `GET /api/auth/google/callback` | 公開；驗 `state` → 換 code → 伺服器端驗 ID token（`jose`＋Google JWKS：RS256 簽章、`iss`、`aud`、`exp`、`nonce`、`email_verified===true`）→ allowlist；通過發 session cookie 並導回，否則 403 且不發 cookie、不洩漏 allowlist |
+| `POST /api/auth/logout`、`GET /api/auth/session` | 需登入 |
+| `/api/agents/run`、`/api/video/analyze`、`/api/video/competitors`、`/api/grok/*` | 需 session 或機器 Bearer（`V2_MACHINE_TOKEN`）；`/api/grok/*` 另接受既有 `GROK_API_TOKEN`（只限該路徑，handler 仍自行再驗） |
+| `/api/smoke`、`/api/smoke-v2`、`/api/smoke-platforms`、`/api/autopilot-smoke` | production（`VERCEL_ENV=production`）回 404；其他環境只接受機器 Bearer |
+
+**規則**
+- 未登入 401；session 不在 allowlist（含登入後被移出）403；竄改／過期 cookie 401；錯誤 Bearer 401。
+- 缺設定：帶 cookie 但缺 `SESSION_SECRET`、或帶 Bearer 但缺 `V2_MACHINE_TOKEN` → 503 `auth_not_configured`；登入端點缺任一變數 → 503 並列出缺少的**變數名稱**。`SESSION_SECRET`、`V2_MACHINE_TOKEN` 少於 32 字元視為未設定。`AUTH_ALLOWLIST` 未設定時依規格預設 `michael@moltiai.com`。
+- Cookie：`__Host-molti_session`，`HttpOnly; Secure; SameSite=Lax; Path=/`。
+- CSRF：以 cookie 授權的寫入（POST／PUT／PATCH／DELETE）必須帶同源或白名單 `Origin`，否則 403；非白名單 Origin 的寫入一律 403。
+- CORS：明確白名單（`https://molti-ai-drab.vercel.app`、Vercel 自動提供的 `VERCEL_URL`／`VERCEL_BRANCH_URL`／`VERCEL_PROJECT_PRODUCTION_URL`、`GOOGLE_OAUTH_REDIRECT_URI` 的 origin）；不使用 `*`、不反射任意 Origin；預檢只回應白名單。移除 `/api/video/analyze` 與 `/api/agents/run` 的 `Access-Control-Allow-Origin: *`。
+- 安全標頭（Nitro `routeRules`）：`/api/**` 用 `default-src 'none'; frame-ancestors 'none'` 的 CSP；頁面 CSP 含 `frame-ancestors 'none'`；另有 `X-Content-Type-Options`、`Referrer-Policy`、`X-Frame-Options`、`Permissions-Policy`、HSTS。
+- `/api/video/analyze` 改為行程內呼叫 competitors handler（原本自己打自己的 HTTP，加授權後會 401）。
+
+**新增套件**：`jose@5.10.0`（MIT、免費、零相依；原本已是間接相依，改為直接相依）。理由：用成熟函式庫驗 JWKS／JWT，不手刻簽章驗證；比 `google-auth-library` 小很多。
+
+**測試**（`npm test`，全部 mock，不連網）：4 檔 51 項通過。涵蓋未登入 401、非 allowlist 403（不發 cookie）、allowlist 通過、竄改／過期 cookie 失敗、偽造簽章／過期／`aud` 不符／`iss` 不符／nonce 不符／`email_verified=false` 的 ID token 被拒、state 不符、CSRF、CORS 不反射、smoke 在 production 404、health 公開且只回三欄。另以 h3 實際跑 Nitro middleware 做整合測試。
+
+**已知限制**
+- 前端登入頁屬第 7 段；在那之前，前端呼叫 `/api/**` 會 401，需先手動開 `/api/auth/google/start` 登入。
+- 環境變數未設定前，Preview 上所有受保護 API 皆 401／503（預期的安全失敗）。
+- smoke 端點內部自呼叫未轉送憑證，非 production 環境下其子檢查會 401；待後續移除或改寫。
+- 前端仍直連 worker（第 6、7 段處理）；頁面 CSP 的 `connect-src` 暫時允許 worker 網域。
+- CSP 尚未在瀏覽器實測；本機啟動 build 後的伺服器需權限核准，未執行，改以 h3 整合測試與檢查 build 輸出確認 middleware 與標頭已註冊。
+- 未對 Preview／Production 做任何呼叫；Google 實際登入待 OAuth client 建立後驗收。
+
 ## 下一步
 
 - Michael 最後確認：`.previewinfo`／`.rscinfo` 的 Next.js 金鑰記錄為已失效、不改寫歷史。
-- 第 4 段（授權）進行中。
+- Michael 設定 Vercel Preview 環境變數（見「待 Michael 提供」）後，於分支固定網域實測 M0-f／g／h。
+- 第 5 段（Neon、`task_audit`、`usage_counters`）待總經理派工。
