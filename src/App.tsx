@@ -311,8 +311,9 @@ function AgentsPage({runs, setRuns}: {runs: AgentRun[]; setRuns: React.Dispatch<
     let text: string; let mode: AgentRun['mode'] = 'AI';
     try {
       const res = await fetch('/api/agents/run', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({agentId: selected.id, agentName: selected.name, prompt, provider: 'chatgpt'})});
-      const data = await res.json() as {output?: string; text?: string; provider?: string; model?: string; error?: string};
-      if (!res.ok || data.provider !== 'deepseek') throw new Error(data.error || 'DeepSeek 沒有完成這項任務');
+      const data = await res.json() as {output?: string; text?: string; provider?: string; model?: string; error?: string | {code?: string; message?: string}};
+      const errorText = typeof data.error === 'string' ? data.error : data.error?.message;
+      if (!res.ok || data.provider !== 'deepseek') throw new Error(errorText || 'DeepSeek 沒有完成這項任務');
       text = `引擎：DeepSeek（${data.model || 'deepseek-flash'}）\n\n${data.output || data.text || ''}`;
       if (!text) throw new Error('AI 沒有回傳內容');
     } catch (error) {
