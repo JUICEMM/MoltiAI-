@@ -5,20 +5,47 @@ vidgo-video-prototype/node_modules/
 # Build and render output
 dist/
 out/
+.output/
+.vercel/
+.nitro/
+.swc/
+/.swc
 vidgo-video-prototype/out/
+
+# TypeScript / framework build info and traces
+*.tsbuildinfo
+.tsbuildinfo
+.previewinfo
+.rscinfo
+trace
+trace-build
+build-diagnostics.json
 
 # Generated or uploaded local assets
 vidgo-video-prototype/public/uploads/
 vidgo-video-prototype/tmp/
+tmp/
+
+# Test and acceptance artifacts
+coverage/
+playwright-report/
+test-results/
+evidence/
 
 # Logs
 *.log
 *.err
+npm-debug.log*
 
-# OS files
+# OS / editor files
 .DS_Store
 Thumbs.db
+.vscode/
+.idea/
 
-# Env files
+# Env files and credentials (public repo: never commit secrets)
 .env
 .env.*
+!.env.example
+*.pem
+*service-account*.json
