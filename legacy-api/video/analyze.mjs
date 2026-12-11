@@ -1,6 +1,5 @@
 import competitorsHandler from './competitors.js';
-
-const WORKER = process.env.VITE_VIDEO_WORKER_URL || 'https://molti-ai-worker.onrender.com';
+import { workerFetch } from '../../server/lib/video-worker.ts';
 
 const platformLabels = {
   youtube: 'YouTube / Shorts', instagram: 'Instagram Reels', facebook: 'Facebook Video / Reels',
@@ -42,10 +41,12 @@ async function getMetadata(url, title, description) {
   if (platform === 'douyin' || platform === 'xiaohongshu') {
     return {url, platform, title: title || `${platformLabels[platform]} 參考內容`, channel:'', description: description || ''};
   }
+  // Worker call carries WORKER_SHARED_SECRET; if it is not configured, workerFetch throws and we fall back.
   try {
-    const response = await timeoutFetch(`${WORKER}/analyze`, {
-      method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({url,title,description})
-    }, 25000);
+    const response = await workerFetch('/analyze', {
+      method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({url,title,description}),
+      signal: AbortSignal.timeout(25000),
+    });
     if (response.ok) {
       const data = await response.json();
       return {...(data.metadata || {}), url, platform: data.platform || platform, title: title || data.metadata?.title || '', description: description || data.metadata?.description || ''};

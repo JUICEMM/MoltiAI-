@@ -15,21 +15,6 @@ function buildCommit() {
   }
 }
 
-// The SPA still talks to the video worker directly until the worker is moved behind the API (V2-M0 segment 6).
-// Only the worker's origin is added to connect-src; it is already public (VITE_ variables ship in the bundle).
-function workerOrigins() {
-  const origins = new Set(['https://molti-ai-worker.onrender.com']);
-  const configured = process.env.VITE_VIDEO_WORKER_URL;
-  if (configured) {
-    try {
-      const url = new URL(configured);
-      if (url.protocol === 'https:' || url.hostname === 'localhost' || url.hostname === '127.0.0.1') origins.add(url.origin);
-    } catch {}
-  }
-  if (!process.env.VERCEL) origins.add('http://localhost:8787');
-  return [...origins];
-}
-
 export default defineConfig({
   plugins: [nitro(), ...workflow()],
   nitro: {
@@ -39,7 +24,7 @@ export default defineConfig({
       'globalThis.__MOLTI_BUILT_AT__': JSON.stringify(new Date().toISOString()),
     },
     routeRules: {
-      '/**': { headers: { ...BASE_SECURITY_HEADERS, 'content-security-policy': buildHtmlCsp(workerOrigins()) } },
+      '/**': { headers: { ...BASE_SECURITY_HEADERS, 'content-security-policy': buildHtmlCsp() } },
       '/api/**': { headers: { ...BASE_SECURITY_HEADERS, 'content-security-policy': API_CSP } },
     },
   },

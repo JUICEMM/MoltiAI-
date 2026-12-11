@@ -1,4 +1,12 @@
-const WORKER = process.env.VITE_VIDEO_WORKER_URL || 'https://molti-ai-worker.onrender.com';
+import { readWorkerClientConfig, workerFetch, workerOutputPath } from '../server/lib/video-worker.ts';
+
+// Worker calls carry WORKER_SHARED_SECRET (added by workerFetch); without it they fail closed.
+const withWorker = (workerPath, options = {}, ms = 45000) =>
+  workerFetch(workerPath, {...options, signal: AbortSignal.timeout(ms)});
+
+// Tiny valid PNG (SVG uploads are rejected by the worker since V2-M0 segment 6).
+const PNG_1X1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+const pngBlob = () => new Blob([Buffer.from(PNG_1X1, 'base64')], {type: 'image/png'});
 
 const asJson = async (response) => {
   const text = await response.text();
@@ -43,7 +51,7 @@ async function testAgent(origin, agentId, provider = 'chatgpt') {
 }
 
 async function testWorkerHealth() {
-  const response = await withTimeout(`${WORKER}/health`, {}, 45000);
+  const response = await withWorker('/health', {}, 45000);
   const body = await asJson(response);
   return {name: 'video-worker:health', ok: response.ok && body.json?.ok === true, status: response.status, detail: body.json || body.text.slice(0, 200)};
 }
@@ -55,7 +63,7 @@ async function warmWorker() {
 
 async function testAnalyze() {
   const source = 'https://www.youtube.com/watch?v=lkMBIDdkgjI';
-  const response = await withTimeout(`${WORKER}/analyze`, {
+  const response = await withWorker('/analyze', {
     method: 'POST', headers: {'content-type': 'application/json'},
     body: JSON.stringify({url: source, title: '', description: ''}),
   }, 60000);
@@ -91,28 +99,24 @@ async function testCompetitors(origin) {
   };
 }
 
-function svgBlob(label, fill) {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920"><rect width="1080" height="1920" fill="${fill}"/><text x="540" y="960" text-anchor="middle" font-size="86" fill="white" font-family="sans-serif">${label}</text></svg>`;
-  return new Blob([svg], {type: 'image/svg+xml'});
-}
-
 async function testRender() {
   await warmWorker();
   const form = new FormData();
   form.set('prompt', 'MoltiAI smoke test video: enterprise AI workflow, clean corporate style.');
   form.set('cta', 'MoltiAI');
   form.set('musicMode', 'none');
-  form.append('images', svgBlob('MoltiAI 1', '#111827'), 'smoke-1.svg');
-  form.append('images', svgBlob('MoltiAI 2', '#1f2937'), 'smoke-2.svg');
-  form.append('images', svgBlob('MoltiAI 3', '#374151'), 'smoke-3.svg');
-  const response = await withTimeout(`${WORKER}/render`, {method: 'POST', body: form}, 180000);
+  form.append('images', pngBlob(), 'smoke-1.png');
+  form.append('images', pngBlob(), 'smoke-2.png');
+  form.append('images', pngBlob(), 'smoke-3.png');
+  const response = await withWorker('/render', {method: 'POST', body: form}, 180000);
   const body = await asJson(response);
   const videoUrl = body.json?.videoUrl || '';
+  const outputPath = workerOutputPath(videoUrl);
   let videoOk = false;
   let videoStatus = null;
-  if (videoUrl) {
+  if (outputPath) {
     try {
-      const videoResp = await withTimeout(videoUrl, {method: 'GET', headers: {Range: 'bytes=0-32'}}, 45000);
+      const videoResp = await withWorker(outputPath, {method: 'GET', headers: {Range: 'bytes=0-32'}}, 45000);
       videoStatus = videoResp.status;
       videoOk = videoResp.ok || videoResp.status === 206;
     } catch {}
@@ -150,7 +154,7 @@ export default async function handler(req, res) {
     generatedAt: new Date().toISOString(),
     scope,
     origin,
-    worker: WORKER,
+    worker: readWorkerClientConfig(process.env).ok ? 'configured' : 'not_configured',
     passed,
     total: results.length,
     allPassed: results.length > 0 && passed === results.length,

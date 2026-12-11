@@ -72,6 +72,7 @@ export const METER_SPECS: {
   videoAnalyze: MeterSpec;
   videoCompetitors: MeterSpec;
   grokTasks: MeterSpec;
+  videoRender: MeterSpec;
   smokeWorker(route: string): MeterSpec;
 } = {
   /** POST /api/agents/run → DeepSeek chat completion. GET only reports configuration. */
@@ -118,6 +119,13 @@ export const METER_SPECS: {
       const dispatchable = grokCaller && knownTarget !== null && body.mode === 'review_only' && text(body.prompt).trim() !== '';
       // Invalid requests are still audited (status from the handler) but consume no quota.
       return plan(dispatchable ? [grokTargetService(target, env)] : [], { target: knownTarget, taskKey });
+    },
+  },
+  /** POST /api/video/render → Render worker /render (server-side proxy; the browser never calls the worker). */
+  videoRender: {
+    route: 'POST /api/video/render',
+    plan(req) {
+      return req.method === 'POST' ? plan(['render-worker']) : null;
     },
   },
   /** Legacy smoke endpoints that call the Render worker directly (non-production, machine-only). */
