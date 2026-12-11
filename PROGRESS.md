@@ -17,8 +17,8 @@
 | 2 | 工具鏈：修 lock 使 `npm ci` 成功；前端整併到根 `src/`；單一 strict tsconfig；ESLint flat config；Vitest；`typecheck`／`lint`／`test` scripts；`build` 先跑 typecheck＋lint；`npm test` 不打線上端點 | 已完成（見下方「第 2 段紀錄」） |
 | 3 | Repo 清理：移除 log 與殘留檔；gitleaks 掃完整 git 歷史（只回報數量與位置） | 已完成（gitleaks 由總經理本機執行，結果見「第 3 段紀錄」；Michael 已決定：Next.js 金鑰記錄為已失效、不改寫歷史） |
 | 4 | 授權：共用授權模組、Google 登入四端點、簽章 session cookie、所有 `/api/**` 授權、middleware、CORS、安全標頭、`GET /api/v2/health` | 已完成；總經理 2026-12-10 驗收 PASS（Preview 實測） |
-| 5 | Neon：`task_audit`、`usage_counters`、migrations；`services/` 預算護欄骨架；API 接上用量計數與稽核 | 程式與單元測試完成（見「第 5 段紀錄」）；待 Michael 提供 `DATABASE_URL` 並執行 migration 後實測 |
-| 6 | Render worker 授權（只寫程式與部署說明，不部署） | 規劃中 |
+| 5 | Neon：`task_audit`、`usage_counters`、migrations；`services/` 預算護欄骨架；API 接上用量計數與稽核 | 程式層面總經理 2026-12-11 驗收 PASS；**M0-d、M0-k 待實測**（`@neondatabase/serverless` 待 Michael 核准、Neon 資料庫尚未建立；開發者不自行建立） |
+| 6 | Render worker 授權（只寫程式與部署說明，不部署） | 程式與單元測試完成（見「第 6 段紀錄」）；**M0-j 待部署後實測** |
 | 7 | 前端：URL 路由、深色 tokens、側邊欄／手機選單、共用元件、登入頁、首頁中控台骨架、`/org`、移除三支補丁腳本與寫死資料、修 375px 溢出 | 規劃中 |
 | 8 | `scripts/accept/viewport.mjs`（Playwright 375／1440 截圖與 scrollWidth） | 規劃中 |
 
@@ -63,7 +63,7 @@
   - `GOOGLE_OAUTH_REDIRECT_URI` 必須是 `https://<分支固定網域>/api/auth/google/callback`（路徑固定）；同一網址登記在 Google Cloud 的「已授權的重新導向 URI」。
   - `SESSION_SECRET`、`V2_MACHINE_TOKEN` 各自獨立隨機產生，至少 32 字元（建議 48 bytes 以上的隨機值），不可與 `GROK_API_TOKEN` 相同。
 - Neon 免費資料庫（建議經 Vercel 整合）→ `DATABASE_URL`；之後執行 `npm run db:migrate`（第 5 段）。可選：`BUDGET_<SERVICE>_DAILY`／`_MONTHLY` 調整額度（未設定即用保守預設）。
-- Render worker：`WORKER_SHARED_SECRET` 設定與重新部署（第 6 段完成後）。
+- Render worker：`WORKER_SHARED_SECRET` 設定與重新部署（步驟見「第 6 段紀錄」的部署順序）。
 
 ## 第 2 段紀錄（工具鏈）
 
@@ -189,8 +189,55 @@ Commits：`49d5e62`（migration＋資料存取層）、`7d0ef50`（預算護欄�
 - `/api/grok/tasks` 稽核記錄的是派工結果（queued／failed 等）；workflow 執行中的 running／done 仍只寫 log，M1 再接。
 - 預算護欄目前在 route 層（bridge）；M8a 建 `services/*.service.ts` 後，移到 service 層。
 
+## 第 5 段驗收（2026-12-11）
+
+總經理在 GitHub 核對 `49d5e62`、`7d0ef50`、`340e75f`、`3a5c3aa`，程式層面 PASS。**待實測：M0-d（稽核持久化）、M0-k（預算護欄達上限）**——需先由 Michael 核准 `@neondatabase/serverless` 並建立 Neon 資料庫；開發者不自行建立資料庫。
+
+## 第 6 段紀錄（Render worker 認證與授權，2026-12-11）
+
+Commits：`c881812`（worker 端）、`470dc8e`（網站端呼叫與代理）。每個 commit 單獨通過 typecheck、lint、test、build。
+
+**與派工說明不同之處（以規格文件為準）**：worker 憑證用 **`WORKER_SHARED_SECRET`**（CLAUDE_HANDOFF §V2-M0、TASKS M0-A-3、PRD §10-11 皆指定此名稱，且 PRD 要求不同用途的 token 分開），**不是** `V2_MACHINE_TOKEN`。`V2_MACHINE_TOKEN` 仍只用於呼叫本站 `/api/**`；worker 不接受它（有測試）。
+
+**Worker 端**（`MoltiAI-/vidgo-video-prototype/scripts/`；只用 Node 內建模組，**無新增套件**）
+- `worker-auth.mjs`：`Authorization: Bearer <WORKER_SHARED_SECRET>`，SHA-256 後 `timingSafeEqual` 常數時間比對；只認 header（不接受 query、cookie）。
+- 未設定或少於 32 字元 → **所有請求 503**（安全失敗，只回變數名稱）；缺憑證／錯誤憑證 → **401**（`WWW-Authenticate: Bearer`）。
+- 適用**所有端點**：`/render`、`/out/*`、`/health`、`/analyze`、`/api/diagnose` 及其他。`/health` 預設也要授權；只有明確設 `WORKER_PUBLIC_HEALTH=1` 時才公開，且只回 `{ok:true}`（給平台健康檢查用，需 Michael 決定）。
+- CORS：`ALLOWED_ORIGIN` 精確比對白名單，忽略 `*`、只接受 https（或 localhost）；非白名單 Origin → 403，且不回 `Access-Control-Allow-Origin`。預檢只回應白名單，本身不給授權。
+- 大小限制：`Content-Length` 超過上限 → 413（先驗證身分再檢查，匿名一律 401）；Busboy 串流限制每檔 20 MB、最多 9 檔、欄位 64 KB；JSON 64 KB。可用 `WORKER_MAX_FILE_BYTES`／`WORKER_MAX_BODY_BYTES` 調整。
+- 上傳型別：副檔名白名單＋檔頭 magic bytes 比對；**SVG 與偽裝的執行檔 → 422**。
+- 舊渲染器 `worker-server.mjs` 也套用同一檢查，且被 v2 啟動時**只聽 127.0.0.1**；v2 轉送時自行帶憑證。
+- 工作檔清理：每次請求後刪除 `tmp/incoming/<job>`；`out/` 超過 `WORKER_OUTPUT_TTL_HOURS`（預設 24）的檔案每小時清除。
+- 錯誤回應不再帶內部訊息（路徑等）；憑證不寫入 log、不出現在任何回應。
+
+**網站端（Vercel）**
+- `server/lib/video-worker.ts`：`workerFetch()` 自動帶 Bearer、移除 cookie、拒絕 redirect（避免憑證被轉到別的主機）；缺 `WORKER_SHARED_SECRET` 時**完全不送出請求**。worker 網址讀 `VIDEO_WORKER_URL`（相容舊的 `VITE_VIDEO_WORKER_URL`），必須 https（localhost 例外）。
+- 新端點（都在 `/api/**` 授權之後；未登入 401）：
+  | 端點 | 說明 |
+  |---|---|
+  | `POST /api/video/render` | 轉送到 worker `/render`；計入 `render-worker` 額度並寫稽核；上限 4 MB（Vercel 請求上限 4.5 MB）；回傳的 `videoUrl` 改寫為 `/api/video/media/<檔名>` |
+  | `GET /api/video/media/:file` | 從 worker `/out/*` 串流 MP4、轉送 Range；檔名白名單（`*.mp4`，無路徑） |
+- 改用 `workerFetch`：`/api/video/analyze`（未設定時退回手動資料，不中斷）、`/api/smoke`、`/api/autopilot-smoke`（測試圖改成 PNG）。
+- 前端 Video Factory 改呼叫 `/api/video/render`，**不再直連 worker**；頁面 CSP `connect-src` 移除 worker 網域；檔案選擇移除 SVG；送出前檢查總大小 4 MB。
+- worker 的 401／403／503 對瀏覽器一律顯示為 502 `worker_auth_failed`，不洩漏細節。
+
+**測試**（`npm test`，全部 mock，不連網、不啟動 worker）：9 檔 136 項通過（新增 53 項）。涵蓋各端點無憑證／錯誤憑證 401、正確憑證通過、未設定 503、短憑證視為未設定、`V2_MACHINE_TOKEN` 不被 worker 接受、query／cookie 帶憑證無效、非白名單 Origin 403、CORS 不回 `*`、預檢、413、SVG／偽裝 exe 422、拒絕回應不含憑證且不寫 log、網站端缺憑證時不送請求、Bearer 正確附加、拒絕 redirect、代理路徑檢查、Range、預算護欄拒絕時不呼叫 worker；另以 `node --check` 檢查兩支 worker 檔語法。
+
+**已知限制**
+- 4 MB 上傳上限（Vercel Functions 請求本體限制）：大圖需先壓縮；M5 改為 Blob 上傳＋job API 後解除。
+- 影片由 `/api/video/media` 串流；Vercel 對大型串流回應的實際行為，以及 iOS Safari 需要的 Range（worker `/out/*` 目前回 200 全檔），需在 Preview 實測。
+- 渲染仍為同步請求（最長約 280 秒），M5 改成 job＋佇列＋進度。
+- 未對任何執行中的 worker 或 Preview／Production 發出請求。
+
+**部署順序（需 Michael 同意，由有權限的人執行；開發者不部署、不改服務設定）**
+1. **Michael**：產生一組新的隨機值（至少 32 字元，建議 48 bytes 以上），只用於 worker，不可與 `V2_MACHINE_TOKEN`、`GROK_API_TOKEN` 相同；不要貼在聊天室。
+2. **Michael（Vercel Preview）**：設定 `WORKER_SHARED_SECRET`、`VIDEO_WORKER_URL`（worker 的 https 網址），重新部署分支。舊 worker 會忽略多出的 header，此時 Preview 仍可運作。
+3. **有 worker 主機權限的人**（Render 服務或 Windows 主機，依實際部署位置）：在 worker 環境設定相同的 `WORKER_SHARED_SECRET`、`ALLOWED_ORIGIN=https://molti-ai-drab.vercel.app,<Preview 網域>`（可選 `WORKER_PUBLIC_HEALTH=1`），部署本分支的 worker 程式並重新啟動。前面的反向代理（如 Caddy）不需改設定，`Authorization` header 會原樣轉送。
+4. **時機注意**：步驟 3 之後，**目前的 Production（`main`）仍是瀏覽器直連 worker，Video Factory 渲染會失效**（URL 分析會退回手動資料）。建議等本分支合併上 Production 時再做步驟 3，或由 Michael 接受短暫停用。
+5. **總經理（Preview 實測 M0-j）**：不帶憑證、帶錯誤憑證呼叫 worker `/render`、`/out/x.mp4`、`/health` → 401；帶非白名單 `Origin` → 403 且無 `Access-Control-Allow-Origin`；登入後在 Video Factory 渲染一支，Network 面板只出現 `/api/video/*`。
+
 ## 下一步
 
-- Michael：核准 `@neondatabase/serverless`；建立 Neon free 資料庫並把 `DATABASE_URL` 設到 Vercel Preview（不要貼在聊天室）；由有權限的人在設好變數的環境執行 `npm run db:migrate`。
-- 設好後，總經理授權實測 M0-d（呼叫一次 `/api/grok/tasks` 後查 `task_audit`）與 M0-k（用低上限環境變數模擬達上限）。
-- 第 6 段（Render worker 授權）待總經理派工。
+- Michael：核准 `@neondatabase/serverless`；建立 Neon free 資料庫並把 `DATABASE_URL` 設到 Vercel Preview（不要貼在聊天室）；由有權限的人在設好變數的環境執行 `npm run db:migrate`。設好後總經理授權實測 M0-d、M0-k。
+- Michael：依上方「部署順序」處理 `WORKER_SHARED_SECRET` 與 worker 部署；之後總經理實測 M0-j。
+- 第 7 段（前端路由與骨架）待總經理派工。
