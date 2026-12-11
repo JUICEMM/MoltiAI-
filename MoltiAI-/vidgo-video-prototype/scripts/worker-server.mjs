@@ -1,20 +1,19 @@
 import Busboy from 'busboy';
 import {createReadStream, existsSync} from 'node:fs';
-import {mkdir, stat, writeFile} from 'node:fs/promises';
+import {mkdir, rm, stat, writeFile} from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
+import {
+  WorkerHttpError, authorizeWorkerRequest, busboyLimits, corsHeaders, errorResponse, findInvalidUploads,
+  readWorkerConfig, sendDenied,
+} from './worker-auth.mjs';
 
 const port = Number(process.env.PORT ?? 8787);
 const publicBaseUrl = process.env.PUBLIC_WORKER_URL ?? `http://localhost:${port}`;
-const corsOrigin = process.env.ALLOWED_ORIGIN ?? '*';
-
-const getCorsOrigin = (request) => {
-  if (corsOrigin === '*') return '*';
-  const requestOrigin = request.headers.origin;
-  const allowed = corsOrigin.split(',').map((origin) => origin.trim());
-  return requestOrigin && allowed.includes(requestOrigin) ? requestOrigin : allowed[0] || '*';
-};
+// V2-M0 segment 6: same Bearer guard as worker-server-v2.mjs. When spawned by v2 it listens on loopback only.
+const config = readWorkerConfig(process.env);
+const listenHost = process.env.WORKER_LISTEN_HOST || undefined;
 
 const send = (request, response, statusCode, body, contentType = 'application/json') => {
   const normalizedContentType =
@@ -23,10 +22,9 @@ const send = (request, response, statusCode, body, contentType = 'application/js
       : contentType;
 
   response.writeHead(statusCode, {
+    ...corsHeaders(request.headers.origin, config),
     'Content-Type': normalizedContentType,
-    'Access-Control-Allow-Origin': getCorsOrigin(request),
-    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Cache-Control': 'no-store',
   });
   response.end(typeof body === 'string' ? body : JSON.stringify(body));
 };
@@ -36,17 +34,28 @@ const safeName = (name) => name.replace(/[^a-zA-Z0-9._-]/g, '-');
 const readJsonBody = (request) => {
   return new Promise((resolve, reject) => {
     const chunks = [];
+    let size = 0;
+    let tooLarge = false;
 
     request.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > config.maxJsonBytes) {
+        tooLarge = true;
+        return;
+      }
       chunks.push(chunk);
     });
 
     request.on('end', () => {
+      if (tooLarge) {
+        reject(new WorkerHttpError(413, 'payload_too_large', 'Request body is too large.'));
+        return;
+      }
       try {
         const body = Buffer.concat(chunks).toString('utf8') || '{}';
         resolve(JSON.parse(body));
-      } catch (error) {
-        reject(new Error('Invalid JSON body.'));
+      } catch {
+        reject(new WorkerHttpError(400, 'invalid_json', 'Invalid JSON body.'));
       }
     });
 
@@ -382,18 +391,37 @@ const parseMultipart = (request) => {
     const incomingDir = path.join('tmp', 'incoming', jobId);
     const fields = {};
     const images = [];
+    const entries = [];
     let musicPath = null;
     const pendingWrites = [];
+    let failed = false;
+    const fail = (error) => {
+      if (failed) return;
+      failed = true;
+      request.unpipe();
+      request.resume();
+      rm(incomingDir, {recursive: true, force: true}).finally(() => reject(error));
+    };
 
     mkdir(incomingDir, {recursive: true})
       .then(() => {
-        const busboy = Busboy({headers: request.headers});
+        let busboy;
+        try {
+          busboy = Busboy({headers: request.headers, limits: busboyLimits(config)});
+        } catch {
+          fail(new WorkerHttpError(400, 'invalid_multipart', 'Expected multipart/form-data.'));
+          return;
+        }
 
         busboy.on('field', (name, value) => {
           fields[name] = value;
         });
 
         busboy.on('file', (name, file, info) => {
+          if (name !== 'images' && name !== 'music') {
+            file.resume();
+            return;
+          }
           const filename = safeName(info.filename || `${name}.bin`);
           const filePath = path.join(incomingDir, `${name}-${Date.now()}-${filename}`);
           const chunks = [];
@@ -401,9 +429,12 @@ const parseMultipart = (request) => {
           file.on('data', (chunk) => {
             chunks.push(chunk);
           });
+          file.on('limit', () => fail(new WorkerHttpError(413, 'file_too_large', 'An uploaded file is too large.')));
 
           file.on('end', () => {
+            if (failed || file.truncated) return;
             const writePromise = writeFile(filePath, Buffer.concat(chunks)).then(() => {
+              entries.push({field: name, filePath});
               if (name === 'images') {
                 images.push(filePath);
               } else if (name === 'music') {
@@ -414,10 +445,18 @@ const parseMultipart = (request) => {
           });
         });
 
-        busboy.on('error', reject);
+        busboy.on('filesLimit', () => fail(new WorkerHttpError(413, 'too_many_files', 'Too many files.')));
+        busboy.on('partsLimit', () => fail(new WorkerHttpError(413, 'too_many_parts', 'Too many form parts.')));
+        busboy.on('error', () => fail(new WorkerHttpError(400, 'invalid_multipart', 'Malformed multipart body.')));
         busboy.on('finish', async () => {
-          await Promise.all(pendingWrites);
-          resolve({jobId, fields, images, musicPath});
+          if (failed) return;
+          try {
+            await Promise.all(pendingWrites);
+          } catch (error) {
+            fail(error);
+            return;
+          }
+          resolve({jobId, incomingDir, fields, images, entries, musicPath});
         });
 
         request.pipe(busboy);
@@ -440,19 +479,27 @@ const serveFile = async (request, response) => {
   response.writeHead(200, {
     'Content-Type': fileName.endsWith('.mp4') ? 'video/mp4' : 'application/octet-stream',
     'Content-Length': fileStat.size,
-    'Access-Control-Allow-Origin': getCorsOrigin(request),
+    'Cache-Control': 'private, no-store',
+    ...corsHeaders(request.headers.origin, config),
   });
   createReadStream(filePath).pipe(response);
 };
 
 const server = http.createServer(async (request, response) => {
+  let incomingDir = null;
   try {
-    if (request.method === 'OPTIONS') {
-      send(request, response, 204, '');
+    const url = new URL(request.url ?? '/', publicBaseUrl);
+    const decision = authorizeWorkerRequest({method: request.method, pathname: url.pathname, headers: request.headers}, config);
+    if (!decision.ok) {
+      request.resume();
+      sendDenied(request, response, decision, config);
       return;
     }
-
-    const url = new URL(request.url ?? '/', publicBaseUrl);
+    if (decision.preflight) {
+      response.writeHead(204, corsHeaders(request.headers.origin, config));
+      response.end();
+      return;
+    }
 
     if (request.method === 'GET' && url.pathname === '/health') {
       send(request, response, 200, {ok: true});
@@ -465,7 +512,9 @@ const server = http.createServer(async (request, response) => {
     }
 
     if (request.method === 'POST' && url.pathname === '/render') {
-      const {jobId, fields, images, musicPath} = await parseMultipart(request);
+      const parsed = await parseMultipart(request);
+      incomingDir = parsed.incomingDir;
+      const {jobId, fields, images, entries, musicPath} = parsed;
       const prompt = String(fields.prompt ?? '').trim();
       const cta = String(fields.cta ?? '立即了解').trim();
       const musicMode = String(fields.musicMode ?? 'auto').trim();
@@ -477,6 +526,11 @@ const server = http.createServer(async (request, response) => {
 
       if (images.length < 3 || images.length > 5) {
         send(request, response, 400, 'Please upload 3-5 images.', 'text/plain');
+        return;
+      }
+
+      if ((await findInvalidUploads(entries)).length) {
+        send(request, response, 422, {ok: false, error: {code: 'unsupported_media', message: 'Unsupported or mismatched file type (JPEG, PNG, WebP; music MP3, M4A, AAC, WAV).'}});
         return;
       }
 
@@ -545,10 +599,15 @@ const server = http.createServer(async (request, response) => {
 
     send(request, response, 404, 'Not found', 'text/plain');
   } catch (error) {
-    send(request, response, 500, error instanceof Error ? error.message : 'Internal error', 'text/plain');
+    const {status, body} = errorResponse(error);
+    if (status === 500) console.error('[worker] request failed:', error instanceof Error ? error.message : 'unknown error');
+    if (!response.headersSent) send(request, response, status, body);
+    else response.end();
+  } finally {
+    if (incomingDir) rm(incomingDir, {recursive: true, force: true}).catch(() => {});
   }
 });
 
-server.listen(port, () => {
+server.listen(port, listenHost, () => {
   console.log(`MoltiAI video worker listening on ${publicBaseUrl}`);
 });
