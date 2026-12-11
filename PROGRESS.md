@@ -17,7 +17,7 @@
 | 2 | 工具鏈：修 lock 使 `npm ci` 成功；前端整併到根 `src/`；單一 strict tsconfig；ESLint flat config；Vitest；`typecheck`／`lint`／`test` scripts；`build` 先跑 typecheck＋lint；`npm test` 不打線上端點 | 已完成（見下方「第 2 段紀錄」） |
 | 3 | Repo 清理：移除 log 與殘留檔；gitleaks 掃完整 git 歷史（只回報數量與位置） | 已完成（gitleaks 由總經理本機執行，結果見「第 3 段紀錄」；Michael 已決定：Next.js 金鑰記錄為已失效、不改寫歷史） |
 | 4 | 授權：共用授權模組、Google 登入四端點、簽章 session cookie、所有 `/api/**` 授權、middleware、CORS、安全標頭、`GET /api/v2/health` | 已完成；總經理 2026-12-10 驗收 PASS（Preview 實測） |
-| 5 | Neon：`task_audit`、`usage_counters`、migrations；`services/` 預算護欄骨架；API 接上用量計數與稽核 | 程式層面總經理 2026-12-11 驗收 PASS；**M0-d、M0-k 待實測**（`@neondatabase/serverless` 待 Michael 核准、Neon 資料庫尚未建立；開發者不自行建立） |
+| 5 | Neon：`task_audit`、`usage_counters`、migrations；`services/` 預算護欄骨架；API 接上用量計數與稽核 | 程式層面總經理 2026-12-11 驗收 PASS；Neon Preview 已 migrate；**M0-d PASS、M0-k PASS**（2026-12-11 開發者實測，證據見「第 5 段實測」，待總經理複核） |
 | 6 | Render worker 授權（只寫程式與部署說明，不部署） | 程式與單元測試完成（見「第 6 段紀錄」）；**M0-j 待部署後實測** |
 | 7 | 前端：URL 路由、深色 tokens、側邊欄／手機選單、共用元件、登入頁、首頁中控台骨架、`/org`、移除三支補丁腳本與寫死資料、修 375px 溢出 | 規劃中 |
 | 8 | `scripts/accept/viewport.mjs`（Playwright 375／1440 截圖與 scrollWidth） | 規劃中 |
@@ -193,6 +193,29 @@ Commits：`49d5e62`（migration＋資料存取層）、`7d0ef50`（預算護欄�
 
 總經理在 GitHub 核對 `49d5e62`、`7d0ef50`、`340e75f`、`3a5c3aa`，程式層面 PASS。**待實測：M0-d（稽核持久化）、M0-k（預算護欄達上限）**——需先由 Michael 核准 `@neondatabase/serverless` 並建立 Neon 資料庫；開發者不自行建立資料庫。
 
+## 第 5 段實測（M0-d、M0-k，2026-12-11，總經理授權）
+
+**資料庫**：Vercel Marketplace Neon 資源 `neon-byzantine-door`，只連 `molti-ai` 的 **Preview**。方案 **Free**（`free_v3`，`vercel integration resource inspect` 查得）；**區域：vercel CLI 查不到**（`integration list`／`resource inspect --format json` 都沒有區域欄位），需 Michael 在 Neon 主控台確認。
+
+**方式**：`npx vercel@69.0.0 env pull .env.preview.tmp --environment=preview --yes` 取得 Preview 變數到暫存檔（`.env.*` 已在 `.gitignore`），`node --env-file=.env.preview.tmp …` 執行，跑完立即刪除暫存檔（migrate 後刪一次，實測前重新拉、實測後再刪）。未印出、記錄或 commit 任何連線字串或密鑰；未使用 `NEON_AI_GATEWAY_*`；未呼叫 Production、未跑 `smoke:production`；未呼叫任何 AI／外部服務（測試走與 bridge 相同的 `meterBefore` → `finish` 路徑，handler 結果用固定值代替）。測試腳本放在 `tmp/m0-live/`（已被 `.gitignore` 排除，未 commit），用 Node 22 內建 type stripping 載入原始 `.ts`。
+
+**Migration**：`node --env-file=.env.preview.tmp scripts/db-migrate.mjs` → `applied 0001_task_audit_usage_counters (5 statements)`。
+
+**結果（runId `m0-live-1796985261261`，12/12 通過）**
+
+| 項目 | 檢查 | 結果與證據 |
+|---|---|---|
+| M0-d | `POST /api/grok/tasks`，非 grok 呼叫者（只稽核、不派工、不耗額度）→ gate 放行並寫稽核 | PASS：`task_audit` 一筆 `workspace_id=moltiai, route=POST /api/grok/tasks, services={}, target=codex, status=failed, http_status=403, actor_kind=machine, detail={"error":"forbidden"}` |
+| M0-d | 不存 prompt 內容 | PASS：查詢結果不含送出的 prompt 字串 |
+| M0-d | `listRecentTaskAudit`（以 workspace 過濾）讀得到 | PASS |
+| M0-k | 隔離測試 workspace、`BUDGET_DEEPSEEK_DAILY=2`：第 1、2 次放行，第 3 次 | PASS：第 3 次 **429 `budget_exceeded`**；`usage_counters.count=2`（未超過上限）；寫入 `status=blocked_budget, http_status=429, detail={service:deepseek, period:daily, limit:2, used:2}` |
+| M0-k | `POST /api/agents/run` 完整 gate、`BUDGET_DEEPSEEK_DAILY=0` | PASS：**429**「已達免費額度上限，需要 Michael 核准。」；`moltiai` 的 deepseek 用量前後皆 0（被擋的請求不耗額度） |
+| M0-k | 缺 `DATABASE_URL` | PASS：`/api/agents/run` 與 `/api/grok/tasks`（只稽核）皆 **503 `database_not_configured`** |
+
+**留在 Preview 資料庫的資料**：隔離測試 workspace 的 `usage_counters`／`task_audit` 已刪除；`moltiai` workspace 留下 2 筆測試稽核（上面 M0-d 的 403 那筆，以及 `/api/agents/run` 的 `blocked_budget` 429 那筆），保留作為稽核證據。`moltiai` 的 `usage_counters` 未增加。
+
+**尚未涵蓋**：本次在本機用 Preview 資料庫驗證伺服器程式路徑；未對已部署的 Preview 網址發出 HTTP 請求（Preview 的 `DATABASE_URL` 已設，部署後即會生效）。
+
 ## 第 6 段紀錄（Render worker 認證與授權，2026-12-11）
 
 Commits：`c881812`（worker 端）、`470dc8e`（網站端呼叫與代理）。每個 commit 單獨通過 typecheck、lint、test、build。
@@ -238,6 +261,7 @@ Commits：`c881812`（worker 端）、`470dc8e`（網站端呼叫與代理）。
 
 ## 下一步
 
-- Michael：核准 `@neondatabase/serverless`；建立 Neon free 資料庫並把 `DATABASE_URL` 設到 Vercel Preview（不要貼在聊天室）；由有權限的人在設好變數的環境執行 `npm run db:migrate`。設好後總經理授權實測 M0-d、M0-k。
+- 總經理：複核「第 5 段實測」M0-d、M0-k 證據。
+- Michael：在 Neon 主控台確認資料庫區域（vercel CLI 查不到）；Production 目前未連 Neon，上線前需另外決定是否連接並 migrate。
 - Michael：依上方「部署順序」處理 `WORKER_SHARED_SECRET` 與 worker 部署；之後總經理實測 M0-j。
 - 第 7 段（前端路由與骨架）待總經理派工。
