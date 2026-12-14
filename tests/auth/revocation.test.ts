@@ -82,6 +82,18 @@ describe('server-side sign-out', () => {
     expect(res.headers.get('set-cookie')).toMatch(/Max-Age=0/);
   });
 
+  it('table missing (migration 0002 not applied): sessions keep working and sign-out reports false', async () => {
+    const missing: SqlClient = {
+      async query() {
+        throw Object.assign(new Error('relation "auth_session_cutoff" does not exist'), { code: '42P01' });
+      },
+    };
+    expect(await rejectIfRevoked(user(NOW_S), {}, new Headers(), { client: missing })).toBeNull();
+    expect(await signOutPrincipal(user(NOW_S), {}, NOW, { client: missing })).toEqual({ allSessionsRevoked: false });
+    const messageOnly: SqlClient = { async query() { throw new Error('relation "auth_session_cutoff" does not exist'); } };
+    expect(await rejectIfRevoked(user(NOW_S), {}, new Headers(), { client: messageOnly })).toBeNull();
+  });
+
   it('sign-out still clears the cookie when recording fails', async () => {
     const db = new CutoffDb();
     db.fail = true;
