@@ -7,7 +7,7 @@
 //   MOLTI_SESSION_COOKIE      value of the signed-in session cookie, to check pages behind Google sign-in
 //   PLAYWRIGHT_CHANNEL        e.g. msedge or chrome to use an installed browser instead of Playwright's Chromium
 // Read-only: it only loads pages and GET /api/v2/health; it never submits forms or calls paid endpoints.
-/* global document, getComputedStyle, HTMLInputElement */
+/* global document, getComputedStyle */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
@@ -52,7 +52,6 @@ function measure() {
   const small = [...document.querySelectorAll('a,button,input,select,textarea,[role=button]')]
     .filter((el) => visible(el))
     .filter((el) => { const r = el.getBoundingClientRect(); return r.width < 44 || r.height < 44; })
-    .filter((el) => !(el instanceof HTMLInputElement && ['checkbox', 'radio'].includes(el.type)))
     .map((el) => { const r = el.getBoundingClientRect(); return `${describe(el)} ${Math.round(r.width)}x${Math.round(r.height)}`; });
   const lightBlocks = [...document.querySelectorAll('body *')]
     .filter((el) => !['IMG', 'VIDEO', 'CANVAS', 'SCRIPT', 'STYLE'].includes(el.tagName) && !(el.namespaceURI || '').includes('svg') && visible(el))

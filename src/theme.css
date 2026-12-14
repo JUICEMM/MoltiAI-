@@ -9,7 +9,7 @@
   --text: #eef2ff;
   --text-muted: #a3aec2;
   --text-faint: #8a97ad;
-  --accent: #6e56ff;
+  --accent: #5a43e6; /* white text on it: 6.2:1 (was #6e56ff, 4.2:1) */
   --accent-text: #b3a8ff;
   --success: #6fdc9a;
   --warning: #f4c477;
@@ -119,6 +119,10 @@ input, textarea, select { color-scheme: dark; background-color: #0b1019; color: 
 .evidenceBadge { display: inline-flex; margin-left: 8px; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; color: var(--success); background: rgba(111, 220, 154, .1); border: 1px solid rgba(111, 220, 154, .3); vertical-align: middle; }
 .salesEmpty { min-height: 120px; margin-bottom: 12px; }
 .printReport { display: none; }
+.brandMark, .mainArea .salesTabs button.active { background: var(--accent); color: #fff; }
+/* Checkboxes and radios are tap targets too: at least 44 × 44, with the label row as tall. */
+.mainArea input[type="checkbox"], .mainArea input[type="radio"] { width: var(--tap); height: var(--tap); margin: 0; flex: none; accent-color: var(--accent); cursor: pointer; }
+.mainArea .signalGrid label, .mainArea .deliveryGrid label { display: flex; align-items: center; gap: 10px; min-height: var(--tap); }
 .automationTable, .flow, .factoryFlow { max-width: 100%; }
 /* Grid children default to min-width:auto and stretch the page to their widest content (e.g. the
    horizontally scrolling workflow strip); keep wide content scrolling inside its own box instead. */
