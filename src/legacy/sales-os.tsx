@@ -2,8 +2,6 @@ import {useEffect, useMemo, useState} from 'react';
 import {
   Activity,
   BadgeCheck,
-  BarChart3,
-  Building2,
   CalendarCheck,
   CheckCircle2,
   CircleDollarSign,
@@ -22,7 +20,6 @@ import {
   Send,
   Sparkles,
   Target,
-  UserRoundSearch,
   X,
 } from 'lucide-react';
 import './sales-os.css';
@@ -135,20 +132,19 @@ const blankLead = (workspaceId: string): Lead => {
   return {...base, ...scoreLead(base)};
 };
 
-const seedState = (session: WorkspaceSession): SalesState => {
-  const lead = blankLead(session.workspaceId);
-  lead.company = '台灣成長診所（示範）'; lead.website = 'https://example.com'; lead.industry = '醫美'; lead.employeeBand = '50–99';
-  lead.contactName = '王經理'; lead.contactTitle = '行銷主管'; lead.email = 'demo@example.com'; lead.source = 'Wix 表單（示範）'; lead.stage = 'qualified';
-  lead.signals = {...lead.signals, multiSite: true, hiring: true, expansion: true, hasDecisionMaker: true, publicEmail: true};
-  Object.assign(lead, scoreLead(lead)); lead.qualified = true;
-  lead.aiQualification = '示範資料：多據點、持續產製內容且近期擴張，決策者與公開聯絡方式完整；優先以 AI 內容成長系統切入。';
-  return {leads: [lead], audit: [{id: crypto.randomUUID(), action: 'WORKSPACE_CREATED', detail: `建立 ${session.workspaceName} 與一筆可刪除的示範商機`, createdAt: nowIso()}]};
-};
+// No seed data: an empty workspace starts with an empty pipeline (V2 rule: no demo or fake records).
+const emptyState = (): SalesState => ({leads: [], audit: []});
+// The pre-V2 build auto-created one placeholder lead (demo@example.com on example.com). Drop it from saved data.
+const isPlaceholderLead = (lead: Lead) => lead.email === 'demo@example.com' && lead.website === 'https://example.com';
 
-const storeKey = (workspaceId: string) => `moltiai:sales-os:v1:${workspaceId}`;
+export const salesStoreKey = (workspaceId: string) => `moltiai:sales-os:v1:${workspaceId}`;
 const loadState = (session: WorkspaceSession): SalesState => {
-  try { const saved = localStorage.getItem(storeKey(session.workspaceId)); return saved ? JSON.parse(saved) as SalesState : seedState(session); }
-  catch { return seedState(session); }
+  try {
+    const saved = localStorage.getItem(salesStoreKey(session.workspaceId));
+    if (!saved) return emptyState();
+    const state = JSON.parse(saved) as SalesState;
+    return {leads: (state.leads ?? []).filter((lead) => !isPlaceholderLead(lead)), audit: state.audit ?? []};
+  } catch { return emptyState(); }
 };
 
 const classifyIntent = (text: string): Intent => {
@@ -213,7 +209,7 @@ export function SalesOS({session}: {session: WorkspaceSession}) {
     }
   }, []);
   const selected = state.leads.find((lead) => lead.id === selectedId) ?? state.leads[0];
-  const saveState = (next: SalesState) => { setState(next); localStorage.setItem(storeKey(session.workspaceId), JSON.stringify(next)); };
+  const saveState = (next: SalesState) => { setState(next); localStorage.setItem(salesStoreKey(session.workspaceId), JSON.stringify(next)); };
   const audit = (action: string, detail: string): AuditEvent => ({id: crypto.randomUUID(), action, detail, createdAt: nowIso()});
   const updateLead = (id: string, patch: Partial<Lead>, action: string, detail: string) => {
     const next = {...state, leads: state.leads.map((lead) => lead.id === id ? {...lead, ...patch, workspaceId: session.workspaceId, updatedAt: nowIso()} : lead), audit: [audit(action, detail), ...state.audit].slice(0, 200)};
@@ -269,6 +265,7 @@ export function SalesOS({session}: {session: WorkspaceSession}) {
 
     {view === 'pipeline' && <>
       <section className="salesToolbar"><div className="searchBox"><Search size={17}/><input value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} placeholder="搜尋公司、聯絡人、產業"/></div><span><Filter size={15}/> 所有資料均限制在 {session.workspaceName}</span></section>
+      {state.leads.length === 0 && <div className="emptyState salesEmpty"><Inbox/><p>這個工作區還沒有潛在客戶。按右上角「新增潛在客戶」建立第一筆。</p></div>}
       <section className="pipelineBoard">{stages.map((stage) => <div className="pipelineColumn" key={stage.id}><header><span>{stage.label}</span><strong>{filtered.filter((lead) => lead.stage === stage.id).length}</strong></header>{filtered.filter((lead) => lead.stage === stage.id).map((lead) => <button key={lead.id} className={selected?.id === lead.id ? 'selected' : ''} onClick={() => setSelectedId(lead.id)}><div><strong>{lead.company}</strong><span className={`intent ${lead.intent.toLowerCase()}`}>{lead.intent === 'UNCLASSIFIED' ? lead.overallScore : lead.intent}</span></div><small>{lead.bestOffer}</small><span>{lead.contactName || '待找決策者'} · {lead.industry}</span></button>)}</div>)}</section>
       {selected && <section className="leadDetail">
         <div className="leadSummary"><div><span className="eyebrow">ACCOUNT 360</span><h2>{selected.company}</h2><p>{selected.industry} · {selected.employeeBand} 人 · {selected.source}</p></div><div className="detailActions"><button onClick={() => setEditing(selected)}>編輯</button><select value={selected.stage} onChange={(e) => updateLead(selected.id, {stage: e.target.value as Stage}, 'STAGE_CHANGED', `${selected.company} → ${stageLabel(e.target.value as Stage)}`)}>{stages.map((stage) => <option key={stage.id} value={stage.id}>{stage.label}</option>)}</select></div></div>
@@ -291,11 +288,4 @@ export function SalesOS({session}: {session: WorkspaceSession}) {
     {view === 'audit' && <section className="auditWorkspace"><div className="sectionTitle"><div><h2>Workspace Audit Log</h2><p>每個關鍵狀態變更都有 workspace-scoped 記錄。</p></div></div><div className="auditList">{state.audit.map((event) => <article key={event.id}><Activity size={16}/><div><strong>{event.action}</strong><span>{event.detail}</span></div><time>{new Date(event.createdAt).toLocaleString('zh-TW')}</time></article>)}</div></section>}
     {editing && <LeadForm lead={editing} onSave={saveLead} onCancel={() => setEditing(null)}/>}
   </main>;
-}
-
-export function SalesDashboardSnapshot({session}: {session: WorkspaceSession}) {
-  const state = loadState(session);
-  const active = state.leads.filter((lead) => !['won','lost'].includes(lead.stage));
-  const followUps = state.leads.reduce((sum, lead) => sum + lead.followUps.filter((item) => item.status === 'pending').length, 0);
-  return <section className="sectionBlock"><div className="sectionTitle"><div><h2>Sales OS 今日摘要</h2><p>只顯示 {session.workspaceName} 的商機與待辦。</p></div></div><div className="salesSnapshot"><div><Building2/><strong>{active.length}</strong><span>進行中商機</span></div><div><UserRoundSearch/><strong>{state.leads.filter((lead) => lead.contactName).length}</strong><span>已有決策者</span></div><div><Clock3/><strong>{followUps}</strong><span>待 Follow-up</span></div><div><BarChart3/><strong>{state.leads.filter((lead) => lead.stage === 'won').length}</strong><span>已成交</span></div></div></section>;
 }

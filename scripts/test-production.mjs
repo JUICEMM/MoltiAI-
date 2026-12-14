@@ -20,7 +20,7 @@ const tests = [
   ['home', async () => {
     const response = await withTimeout(base, {}, 30000);
     const html = await response.text();
-    if (!response.ok || !html.includes('MoltiAI Enterprise AI Workspace')) throw new Error(`home failed (${response.status})`);
+    if (!response.ok || !html.includes('MoltiAI AI Revenue Operating System')) throw new Error(`home failed (${response.status})`);
   }],
   ['core smoke', async () => {
     const json = await readJson(`${base}/api/smoke?scope=core`, 180000);
