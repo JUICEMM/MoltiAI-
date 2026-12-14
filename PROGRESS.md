@@ -355,9 +355,16 @@ node scripts/accept/viewport.mjs <BASE> [OUT_DIR=evidence]
 
 **尚未處理的 P2（記錄，下一輪）**：Audit Log 每打一字記一筆、報價欄位打字就改階段；「自動化工作佇列」實為人工；Day 7 跟進文案不看產業、主旨用 Re:；預約連結預設首頁；成交金額可為 0；登出畫面未告知其他 session 未撤銷；同秒登出再登入會被拒；`DATABASE_URL` 格式錯時撤銷檢查略過；大寫 `/API/x` 回 HTML；未登入時 Google start 列出缺少的環境變數名稱。
 
+### 裁判第三輪（`076a39d`，只測 P0-1／P1-2）與修正
+
+- P0-1 已關閉（含真實 `NeonDbError` 的中介層端對端模擬：缺表放行、其他錯誤 503）。
+- P1-2 未完全關閉：已有跟進信的名單改成拒絕聯絡／疑似停業後，Automation 分頁仍列出跟進信。**修正**：佇列排除這類名單。
+- P3：只要錯誤碼 42P01 就放行，不看是哪張表。**修正**：訊息必須點名 `auth_session_cutoff` 才放行；新增「別的表 42P01 → 503」測試。
+- 修正後：`npm test` 179 項、裁判自己的資料庫測試 14 項、裁判的介面腳本 28/28、互動檢查全 PASS、build 0。
+
 ## 下一步
 
-- 獨立裁判以修正後的 SHA 重測 P0-1、P1-2。
+- 獨立裁判確認第三輪修正後，V2-M0 可判「本機 PASS，Preview 待總經理驗收」。
 - 「找客戶」需求草案交 Michael 與總經理審（規格目前沒有任何模組負責找新客戶）。
 - 總經理：在 Preview 驗收第 7、8 段（Google 登入後取得 session，或用 `MOLTI_SESSION_COOKIE` 執行 `scripts/accept/viewport.mjs`），並判定 V2-M0 整卡。
 - 總經理：複核「第 5 段實測」M0-d、M0-k 證據。

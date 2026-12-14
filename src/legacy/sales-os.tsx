@@ -268,7 +268,7 @@ export function SalesOS({session}: {session: WorkspaceSession}) {
 
   const filtered = useMemo(() => state.leads.filter((lead) => `${lead.company} ${lead.contactName} ${lead.industry}`.toLowerCase().includes(searchTerm.toLowerCase())), [state.leads, searchTerm]);
   const metrics = useMemo(() => ({pipeline: state.leads.filter((x) => !['won','lost'].includes(x.stage)).length, hot: state.leads.filter((x) => x.intent === 'HOT').length, proposals: state.leads.filter((x) => x.stage === 'proposal').length, won: state.leads.filter((x) => x.stage === 'won').reduce((sum, x) => sum + x.proposalAmount, 0)}), [state.leads]);
-  const pendingFollowUps = state.leads.flatMap((lead) => lead.followUps.map((item) => ({lead, item}))).filter(({item}) => item.status === 'pending');
+  const pendingFollowUps = state.leads.flatMap((lead) => lead.followUps.map((item) => ({lead, item}))).filter(({lead, item}) => item.status === 'pending' && !contactBlockedReason(lead));
 
   return <main className="workspacePage salesOsPage">
     <header className="pageHeader salesHeader"><div><span className="eyebrow">MOLTIAI SALES OS</span><h1>Lead & Sales</h1><p>從潛在客戶、評分、開發與回覆，一路接到成交、交付與續約。</p></div><button className="primary" onClick={() => setEditing(blankLead(session.workspaceId))}><Plus size={18}/>新增潛在客戶</button></header>

@@ -92,6 +92,12 @@ describe('server-side sign-out', () => {
     expect(await signOutPrincipal(user(NOW_S), {}, NOW, { client: missing })).toEqual({ allSessionsRevoked: false });
     const messageOnly: SqlClient = { async query() { throw new Error('relation "auth_session_cutoff" does not exist'); } };
     expect(await rejectIfRevoked(user(NOW_S), {}, new Headers(), { client: messageOnly })).toBeNull();
+    const otherTable: SqlClient = {
+      async query() {
+        throw Object.assign(new Error('relation "budget_ledger" does not exist'), { code: '42P01' });
+      },
+    };
+    expect((await rejectIfRevoked(user(NOW_S), {}, new Headers(), { client: otherTable }))?.status).toBe(503);
   });
 
   it('sign-out still clears the cookie when recording fails', async () => {

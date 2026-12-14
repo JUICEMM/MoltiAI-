@@ -26,8 +26,9 @@ function resolveClient(env: Env, deps: RevocationDeps): SqlClient | null {
 export function isMissingCutoffTable(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const { code, message } = error as { code?: unknown; message?: unknown };
-  if (code === '42P01') return true;
-  return typeof message === 'string' && /relation "?auth_session_cutoff"? does not exist/i.test(message);
+  // Only this table: a 42P01 about any other relation must still fail closed.
+  const namesCutoffTable = typeof message === 'string' && /relation "?(?:public\.)?auth_session_cutoff"? does not exist/i.test(message);
+  return namesCutoffTable && (code === undefined || code === '42P01');
 }
 
 /** Returns a rejection response if the user's session was signed out, otherwise null. */
