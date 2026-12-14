@@ -65,9 +65,12 @@ export async function handleGoogleCallback(request: Request, env: Env, deps: Aut
   return new Response(null, { status: 302, headers });
 }
 
-/** POST /api/auth/logout — the auth middleware has already required a session and a same-site Origin. */
-export function handleLogout(): Response {
-  return jsonResponse(200, { ok: true, data: { signedOut: true } }, { 'set-cookie': clearCookie(SESSION_COOKIE) });
+/**
+ * POST /api/auth/logout — the auth middleware has already required a session and a same-site Origin.
+ * `allSessionsRevoked` is true only when the sign-out time was recorded server-side (needs DATABASE_URL).
+ */
+export function handleLogout(result: { allSessionsRevoked: boolean } = { allSessionsRevoked: false }): Response {
+  return jsonResponse(200, { ok: true, data: { signedOut: true, allSessionsRevoked: result.allSessionsRevoked } }, { 'set-cookie': clearCookie(SESSION_COOKIE) });
 }
 
 /** GET /api/auth/session — current principal (the middleware returns 401 before this when signed out). */

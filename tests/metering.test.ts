@@ -17,7 +17,7 @@ const { METER_SPECS, meterBefore, outcomeOf } = await import('../server/lib/mete
 const { bridgeVercelHandler } = await import('../server/lib/legacy-bridge.mjs');
 
 type Principal = import('../server/lib/auth/authorize').Principal;
-const USER: Principal = { kind: 'user', email: 'owner@example.com', expiresAt: 0 };
+const USER: Principal = { kind: 'user', email: 'owner@example.com', issuedAt: 0, expiresAt: 0 };
 const GROK: Principal = { kind: 'machine', name: 'grok' };
 const req = (method: string, body?: unknown) => ({ method, headers: {}, url: '/x', body, query: {} });
 

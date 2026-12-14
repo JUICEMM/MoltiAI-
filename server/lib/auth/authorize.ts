@@ -9,7 +9,7 @@ import { errorResponse } from '../http';
 import { API_SECURITY_HEADERS } from '../security-headers';
 
 export type Principal =
-  | { kind: 'user'; email: string; expiresAt: number }
+  | { kind: 'user'; email: string; issuedAt: number; expiresAt: number }
   | { kind: 'machine'; name: 'v2' | 'grok' };
 
 export type RoutePolicy = 'public' | 'authenticated' | 'machine-only' | 'disabled';
@@ -125,7 +125,7 @@ export function authorizeApiRequest(request: Request, env: Env, now = new Date()
     if (!SAFE_METHODS.has(method) && !originAllowed) {
       return deny(403, 'origin_required', 'A same-site Origin header is required for this request.');
     }
-    return { ok: true, principal: { kind: 'user', email: session.email, expiresAt: session.expiresAt }, headers };
+    return { ok: true, principal: { kind: 'user', email: session.email, issuedAt: session.issuedAt, expiresAt: session.expiresAt }, headers };
   }
 
   const hint = config.sessionSecret ? '' : ' (sign-in is not configured on the server yet)';

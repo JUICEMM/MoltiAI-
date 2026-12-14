@@ -155,7 +155,7 @@ describe('logout and session', () => {
 
   it('session returns 401 when signed out and the email when signed in', async () => {
     expect(handleSession(null).status).toBe(401);
-    const res = handleSession({ kind: 'user', email: 'owner@example.com', expiresAt: NOW_S + 60 });
+    const res = handleSession({ kind: 'user', email: 'owner@example.com', issuedAt: 0, expiresAt: NOW_S + 60 });
     expect(await res.json()).toMatchObject({ ok: true, data: { email: 'owner@example.com' } });
   });
 });

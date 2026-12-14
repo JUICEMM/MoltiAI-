@@ -15,7 +15,7 @@ import {
 const SECRET = 's'.repeat(48);
 const ENV = { WORKER_SHARED_SECRET: SECRET, VIDEO_WORKER_URL: 'https://worker.example.test/' };
 const SITE = 'https://site.example.test';
-const USER = { kind: 'user' as const, email: 'owner@example.com', expiresAt: 0 };
+const USER = { kind: 'user' as const, email: 'owner@example.com', issuedAt: 0, expiresAt: 0 };
 
 type FetchArgs = [input: string | URL | Request, init?: RequestInit];
 const mockFetch = (response: () => Response) => vi.fn<(...args: FetchArgs) => Promise<Response>>(async () => response());
