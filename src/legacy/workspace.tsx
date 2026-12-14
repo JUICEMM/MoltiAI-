@@ -26,6 +26,7 @@ import {
   Workflow,
 } from 'lucide-react';
 import './styles.css';
+import {ErrorState} from '../components/ui';
 
 type Department = 'management' | 'sales' | 'marketing' | 'social' | 'customer' | 'consulting' | 'training' | 'content' | 'finance';
 type Platform = 'youtube' | 'instagram' | 'facebook' | 'tiktok' | 'douyin' | 'xiaohongshu' | 'other' | 'unknown';
@@ -66,9 +67,29 @@ export type AgentRun = {id: string; agentId: string; agentName: string; prompt: 
 // The browser never calls the video worker directly; /api/video/render proxies it with the server-side secret.
 const RENDER_ENDPOINT = '/api/video/render';
 const MAX_RENDER_UPLOAD_BYTES = 4 * 1024 * 1024;
-const apiErrorMessage = async (res: Response): Promise<string> => {
-  const text = await res.text();
-  try { const body = JSON.parse(text) as {error?: {message?: string} | string}; return typeof body.error === 'string' ? body.error : body.error?.message || text; } catch { return text || `HTTP ${res.status}`; }
+// Plain-language reasons for API failures (never raw JSON, never blaming the wrong system).
+const API_ERROR_TEXT: Record<string, string> = {
+  database_not_configured: '伺服器的用量資料庫尚未設定，預算護欄已停止所有會耗用額度的 AI 呼叫。這次沒有呼叫任何 AI。',
+  budget_check_failed: '暫時無法確認免費額度，預算護欄已停止這次呼叫。這次沒有呼叫任何 AI，請稍後重試。',
+  budget_exceeded: '已達免費額度上限，需要 Michael 核准。這次沒有呼叫任何 AI。',
+  unauthenticated: '登入已失效，請重新整理頁面後再登入。',
+  invalid_session: '登入已失效，請重新整理頁面後再登入。',
+  session_revoked: '這個登入已被登出，請重新整理頁面後再登入。',
+  forbidden: '這個帳號沒有權限執行這個動作。',
+  origin_required: '請求來源不正確，請重新整理頁面後再試。',
+  worker_auth_failed: '影片生成服務目前無法使用（伺服器與渲染服務的連線設定未完成）。',
+};
+export const apiErrorMessage = async (res: Response): Promise<string> => {
+  const text = await res.text().catch(() => '');
+  try {
+    const body = JSON.parse(text) as {error?: {code?: string; message?: string} | string};
+    if (typeof body.error === 'string') return body.error;
+    const code = body.error?.code;
+    if (code && API_ERROR_TEXT[code]) return API_ERROR_TEXT[code];
+    return body.error?.message || `伺服器回應錯誤（HTTP ${res.status}）`;
+  } catch {
+    return `伺服器回應錯誤（HTTP ${res.status}）`;
+  }
 };
 const emptyContact: ContactInfo = {companyName: '', contactName: '', phone: '', email: ''};
 
@@ -170,51 +191,7 @@ const detectPlatform = (input: string): Platform => {
   } catch { return 'unknown'; }
 };
 
-const metadataPlan = (platform: Platform) => {
-  if (platform === 'youtube') return 'YouTube 優先由後端 API 取得標題、描述、頻道、縮圖與統計；失敗時使用手動補資料。';
-  if (platform === 'instagram' || platform === 'facebook') return 'IG / FB 優先使用 oEmbed / Graph API；受權限限制時保留手動補資料。';
-  if (platform === 'tiktok') return 'TikTok 優先使用 oEmbed；完整資料依 API 權限而定。';
-  if (platform === 'douyin' || platform === 'xiaohongshu') return '抖音與小紅書保留手動補標題、描述與觀察重點，避免反爬與登入限制。';
-  return '可先抓 Open Graph / oEmbed；抓不到就進入手動補資料模式。';
-};
-
-const buildFallbackAnalysis = (url: string, title: string, description: string): AnalysisResult => {
-  const platform = detectPlatform(url);
-  const platformLabel = platformLabels[platform];
-  const topic = title.trim() || description.trim().split(/[。！？\n]/)[0] || (platform === 'unknown' ? '短影音主題' : `${platformLabel} 參考影片`);
-  const short = topic.slice(0, 18);
-  const hooks = [
-    `你是不是也遇過「${short}」卻不知道哪裡出了問題？`,
-    `先看這 3 秒，這就是「${short}」能不能留住人的關鍵。`,
-    `同樣是 ${short}，為什麼有人一開口就讓人想看完？`,
-    `如果你正在做 ${short}，這個錯誤先不要犯。`,
-    `不用增加預算，先把 ${short} 的第一句改掉。`,
-  ];
-  const storyboard = [
-    `0-3s：反差 / 問題 Hook，字幕直打「${short} 的關鍵不是你想的那樣」。`,
-    '3-6s：快速交代痛點與使用情境，讓目標觀眾對號入座。',
-    '6-10s：提供 2 個具體做法或證據，不講抽象口號。',
-    '10-13s：展示改善後結果或可複製範例。',
-    '13-15s：只留一個 CTA：留言、私訊、預約或進入生成影片。',
-  ];
-  return {
-    platform, platformLabel, url, confidence: 'fallback',
-    engine: '本機規則（非 AI）', metadataPlan: `本機規則草稿（未呼叫 DeepSeek）｜${metadataPlan(platform)}`,
-    comparisons: ['DeepSeek 未完成分析；目前沒有產生經驗證的競品對照資料。'],
-    strengths: ['主題可直接拆成 15 秒「Hook → 痛點 → 方法 → CTA」。', '可做 3 種開場 A/B 測試，不需要重拍完整影片。', '分析結果可直接接到影片生成器。'],
-    risks: ['只貼網址不一定能取得完整字幕與畫面內容，必要時需補標題 / 描述。', '商用重製前仍須確認圖片、音樂、人物與原始素材授權。'],
-    hooks, storyboard,
-    ctas: ['留言「AI」取得完整腳本', '預約企業 AI / 內容流程健檢', '上傳 3-5 張圖片直接生成 15 秒短影音'],
-    videoPrompt: `主題：${topic}\nHook：${hooks[0]}\n分鏡：${storyboard.join(' ')}\nCTA：預約企業 AI / 內容流程健檢`,
-  };
-};
-
 const buildReport = (result: AnalysisResult, contact: ContactInfo, title: string, description: string) => `MoltiAI 短影音策略分析報告\n\n引擎：${result.engine || 'DeepSeek'}${result.model ? `（${result.model}）` : ''}\n\n一、客戶資料\n公司：${contact.companyName || '未填'}\n聯絡人：${contact.contactName || '未填'}\n電話：${contact.phone || '未填'}\nEmail：${contact.email || '未填'}\n\n二、分析來源\n平台：${result.platformLabel}\n網址：${result.url || '未提供'}\n標題：${title || '未提供'}\n補充：${description || '未提供'}\n可信度：${result.confidence}\n\n三、Metadata / API 策略\n${result.metadataPlan}\n\n四、診斷分數\n${result.scores ? `Hook ${result.scores.hook}/5｜留存 ${result.scores.retention}/5｜密度 ${result.scores.density}/5｜CTA ${result.scores.cta}/5｜標題 ${result.scores.titleScore}/5` : '未量化'}\n\n五、優勢\n${result.strengths.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n六、同題材對照組\n${(result.comparisons || []).map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n七、Hook\n${result.hooks.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n八、15 秒分鏡\n${result.storyboard.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n九、CTA\n${result.ctas.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n十、下一步\n以第一個 Hook 製作 15 秒直式短影音，至少測 3 個開頭版本，並用前三秒停留率、完播率、點擊或詢問率判斷。\n\n--\n瞬影科技 MoltiAI｜www.moltiai.com`;
-
-const localAgentOutput = (agent: Agent, prompt: string) => {
-  const now = new Date().toLocaleString('zh-TW');
-  return `【${agent.name}｜${now}】\n\n任務\n${prompt}\n\n資料來源狀態\n目前可用：\n${availableDataSources.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n尚未接上：正式 CRM、金流/付款、會計、廣告後台、客服系統、課程銷售明細。\n\n重要限制\n${missingDataNotice}\n\n建議執行流程\n1. 先確認這次任務要讀取哪個資料源。\n2. 沒有資料的欄位標示為「待補」，不要用範例數字代替。\n3. AI 先做研究、整理與草稿。\n4. 依部門規則做品質 / 風險檢查。\n5. 需要核准的動作交由人工確認。\n\n自動化項目\n${agent.automations.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n人工核准\n${agent.approvals.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n下一步\n先建立 Wix 報價、Calendar 預約、Gmail 開發信的統一客戶追蹤表，再讓 Agent 依真實資料產出決策摘要。`;
-};
 
 function IconForAgent({agent}: {agent: Agent}) {
   const props = {size: 22};
@@ -240,13 +217,14 @@ export function AgentsPage({runs, setRuns}: {runs: AgentRun[]; setRuns: React.Di
     let text: string; let mode: AgentRun['mode'] = 'AI';
     try {
       const res = await fetch('/api/agents/run', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({agentId: selected.id, agentName: selected.name, prompt, provider: 'chatgpt'})});
-      const data = await res.json() as {output?: string; text?: string; provider?: string; model?: string; error?: string | {code?: string; message?: string}};
-      const errorText = typeof data.error === 'string' ? data.error : data.error?.message;
-      if (!res.ok || data.provider !== 'deepseek') throw new Error(errorText || 'DeepSeek 沒有完成這項任務');
-      text = `引擎：DeepSeek（${data.model || 'deepseek-flash'}）\n\n${data.output || data.text || ''}`;
-      if (!text) throw new Error('AI 沒有回傳內容');
+      if (!res.ok) throw new Error(await apiErrorMessage(res));
+      const data = await res.json() as {output?: string; text?: string; provider?: string; model?: string};
+      const answer = data.output || data.text || '';
+      if (data.provider !== 'deepseek' || !answer) throw new Error('AI 沒有回傳內容。');
+      text = `引擎：DeepSeek（${data.model || 'deepseek-flash'}）\n\n${answer}`;
     } catch (error) {
-      mode = 'fallback'; text = `【DeepSeek 未完成｜本機流程草稿，不是 AI 回覆】\n${error instanceof Error ? error.message : 'DeepSeek 暫時無法使用'}\n\n${localAgentOutput(selected, prompt)}`;
+      // No template "draft" on failure: only say what happened.
+      mode = 'fallback'; text = `【任務未完成，沒有產生任何 AI 內容】\n${error instanceof Error ? error.message : '無法連線到伺服器。'}`;
     }
     const item: AgentRun = {id: crypto.randomUUID(), agentId: selected.id, agentName: selected.name, prompt, output: text, createdAt: new Date().toISOString(), mode};
     setRuns((current) => [item, ...current].slice(0, 50)); setOutput(text); setLoading(false);
@@ -289,17 +267,18 @@ export function AnalyzeUrl({onBack, onGenerate}: {onBack: () => void; onGenerate
     if (!canAnalyze) return; setStatus('loading'); setError('');
     try {
       const response = await fetch('/api/video/analyze', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({url, title, description})});
-      if (!response.ok) throw new Error(await response.text());
+      if (!response.ok) throw new Error(await apiErrorMessage(response));
       setResult(await response.json() as AnalysisResult); setStatus('idle');
     } catch (e) {
-      setResult(buildFallbackAnalysis(url, title, description)); setStatus('error'); setError(e instanceof Error ? `DeepSeek 未完成分析。以下僅為本機規則草稿，並非 AI 結果：${e.message}` : 'DeepSeek 未完成分析；以下僅為本機規則草稿，並非 AI 結果。');
+      // AI failure shows the reason and a retry, never a rule-based template dressed up as a report.
+      setResult(null); setStatus('error'); setError(e instanceof Error ? e.message : '無法連線到伺服器。');
     }
   };
   const report = result ? buildReport(result, contact, title, description) : '';
   const verifiedCount = result?.comparisons?.filter((x) => SOURCE_LINK.test(x)).length ?? 0;
   return <main className="workspacePage"><header className="pageHeader compact"><button className="backButton" onClick={onBack}><ChevronLeft size={18}/>回 Command Center</button><div><span className="eyebrow">ANALYZE URL</span><h1>貼上影片網址，自動產生短影音策略</h1><p>YouTube 可優先接 API；IG、FB、TikTok 用 oEmbed；抖音與小紅書保留手動補資料。</p></div></header>
     <div className="contentGrid"><section className="formCard"><h2>客戶與來源</h2><div className="twoInputs"><label>公司<input value={contact.companyName} onChange={(e) => setContact({...contact, companyName: e.target.value})}/></label><label>聯絡人<input value={contact.contactName} onChange={(e) => setContact({...contact, contactName: e.target.value})}/></label></div><div className="twoInputs"><label>電話<input value={contact.phone} onChange={(e) => setContact({...contact, phone: e.target.value})}/></label><label>Email<input value={contact.email} onChange={(e) => setContact({...contact, email: e.target.value})}/></label></div><label>影片網址<input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="YouTube / IG / FB / TikTok / 抖音 / 小紅書"/><small>辨識：{platformLabels[detectPlatform(url)]}</small></label><label>影片標題，可選填<input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="抓不到 metadata 時手動補充"/></label><label>影片描述 / 觀察重點，可選填<textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="內容重點、前三秒、CTA、產品資訊..."/></label><button className="primary" disabled={!canAnalyze || status === 'loading'} onClick={analyze}><Search size={18}/>{status === 'loading' ? '分析中...' : '產生 Hook / 分鏡 / CTA'}</button></section>
-      <section className="resultCard"><h2>分析結果</h2>{error && <p className="error">{error}</p>}{!result ? <div className="emptyState"><Search/><p>貼上影片網址後，這裡會顯示平台判斷、策略、對照組、Hook、分鏡、CTA 與 PDF。</p></div> : <div className="analysis"><span className={`confidence ${result.confidence}`}>{result.platformLabel} · {result.confidence}</span><p>{result.metadataPlan}</p>{result.scores && <div className="scoreGrid"><span>Hook <strong>{result.scores.hook}/5</strong></span><span>留存 <strong>{result.scores.retention}/5</strong></span><span>密度 <strong>{result.scores.density}/5</strong></span><span>CTA <strong>{result.scores.cta}/5</strong></span></div>}<h3>市場競品與標竿內容分析{verifiedCount > 0 && <span className="evidenceBadge">{verifiedCount} 支已驗證 YouTube 影片</span>}</h3><ol>{result.comparisons?.map((x) => <ComparisonItem key={x} text={x}/>)}</ol><h3>Hook</h3><ol>{result.hooks.map((x) => <li key={x}>{x}</li>)}</ol><h3>15 秒分鏡</h3><ol>{result.storyboard.map((x) => <li key={x}>{x}</li>)}</ol><h3>CTA</h3><ul>{result.ctas.map((x) => <li key={x}>{x}</li>)}</ul><div className="actionRow"><button className="primary" onClick={() => onGenerate(result.videoPrompt)}><FileVideo size={17}/>用分析生成影片</button><button onClick={() => navigator.clipboard.writeText(report)}><ClipboardList size={17}/>複製報告</button><button onClick={() => window.print()}><FileText size={17}/>列印 / 另存 PDF</button></div><small className="muted">PDF 用瀏覽器列印產生（中文不會亂碼）：在列印視窗選「另存為 PDF」，紙張選 A4。</small></div>}</section></div>
+      <section className="resultCard"><h2>分析結果</h2>{error && <ErrorState title="分析未完成" message={error} onRetry={canAnalyze ? analyze : undefined}/>}{!result ? !error && <div className="emptyState"><Search/><p>貼上影片網址後，這裡會顯示平台判斷、策略、對照組、Hook、分鏡、CTA 與 PDF。</p></div> : <div className="analysis"><span className={`confidence ${result.confidence}`}>{result.platformLabel} · {result.confidence}</span><p>{result.metadataPlan}</p>{result.scores && <div className="scoreGrid"><span>Hook <strong>{result.scores.hook}/5</strong></span><span>留存 <strong>{result.scores.retention}/5</strong></span><span>密度 <strong>{result.scores.density}/5</strong></span><span>CTA <strong>{result.scores.cta}/5</strong></span></div>}<h3>市場競品與標竿內容分析{verifiedCount > 0 && <span className="evidenceBadge">{verifiedCount} 支已驗證 YouTube 影片</span>}</h3><ol>{result.comparisons?.map((x) => <ComparisonItem key={x} text={x}/>)}</ol><h3>Hook</h3><ol>{result.hooks.map((x) => <li key={x}>{x}</li>)}</ol><h3>15 秒分鏡</h3><ol>{result.storyboard.map((x) => <li key={x}>{x}</li>)}</ol><h3>CTA</h3><ul>{result.ctas.map((x) => <li key={x}>{x}</li>)}</ul><div className="actionRow"><button className="primary" onClick={() => onGenerate(result.videoPrompt)}><FileVideo size={17}/>用分析生成影片</button><button onClick={() => navigator.clipboard.writeText(report)}><ClipboardList size={17}/>複製報告</button><button onClick={() => window.print()}><FileText size={17}/>列印 / 另存 PDF</button></div><small className="muted">PDF 用瀏覽器列印產生（中文不會亂碼）：在列印視窗選「另存為 PDF」，紙張選 A4。</small></div>}</section></div>
     {result && <section className="printReport" aria-hidden="true"><pre>{report}</pre></section>}
   </main>;
 }

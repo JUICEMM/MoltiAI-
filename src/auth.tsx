@@ -59,6 +59,44 @@ export function googleStartUrl(returnTo: string): string {
   return `/api/auth/google/start?returnTo=${encodeURIComponent(safeReturnTo(returnTo))}`;
 }
 
+/**
+ * Checks the start endpoint first so a server without Google sign-in configured shows a readable message
+ * instead of a raw JSON page. A normal start (302 to Google) continues as a full-page navigation.
+ */
+function SignInButton({ returnTo }: { returnTo: string }) {
+  const href = googleStartUrl(returnTo);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const start = async (event: React.MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    setBusy(true);
+    setProblem(null);
+    try {
+      const res = await fetch(href, { redirect: 'manual', credentials: 'same-origin', cache: 'no-store' });
+      if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) {
+        window.location.assign(href);
+        return;
+      }
+      const body = (await res.json().catch(() => null)) as ApiBody | null;
+      setProblem(res.status === 503
+        ? 'Google 登入尚未在伺服器完成設定，目前無法登入。請通知管理者。'
+        : errorText(body, `無法開始 Google 登入（HTTP ${res.status}）。`));
+    } catch {
+      window.location.assign(href);
+      return;
+    }
+    setBusy(false);
+  };
+  return (
+    <>
+      <a className="primary authButton" href={href} onClick={(event) => void start(event)} aria-busy={busy} data-testid="google-sign-in">
+        <LogIn size={18} />{busy ? '前往 Google…' : '使用 Google 登入'}
+      </a>
+      {problem && <ErrorState title="無法開始 Google 登入" message={problem} />}
+    </>
+  );
+}
+
 /** Shown on every route while signed out, so a deep link returns to the same page after sign-in. */
 export function AuthScreen({ state, returnTo, onRetry }: { state: AuthState; returnTo: string; onRetry: () => void }) {
   if (state.status === 'loading') return <main className="authScreen"><LoadingState label="確認登入狀態…" /></main>;
@@ -68,11 +106,7 @@ export function AuthScreen({ state, returnTo, onRetry }: { state: AuthState; ret
         <div className="brand"><div className="brandMark">M</div><div><strong>MoltiAI</strong><span>AI Revenue Operating System</span></div></div>
         <h1>登入 MoltiAI 中控台</h1>
         <p>只有已授權的 Google 帳號可以使用。登入由伺服器驗證 Google 身分，瀏覽器不會保存任何密碼。</p>
-        {state.status === 'signed_out' && (
-          <a className="primary authButton" href={googleStartUrl(returnTo)} data-testid="google-sign-in">
-            <LogIn size={18} />使用 Google 登入
-          </a>
-        )}
+        {state.status === 'signed_out' && <SignInButton returnTo={returnTo} />}
         {state.status === 'forbidden' && (
           <ErrorState title="這個帳號沒有使用權限" message={`${state.message} 請改用已授權的帳號登入。`} />
         )}

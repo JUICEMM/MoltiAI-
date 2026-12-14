@@ -34,7 +34,7 @@ export type WorkspaceSession = {
 
 type Stage = 'new' | 'qualified' | 'research' | 'contacted' | 'replied' | 'meeting' | 'proposal' | 'won' | 'lost';
 type Intent = 'UNCLASSIFIED' | 'HOT' | 'WARM' | 'LATER' | 'NO';
-type Offer = 'AI 內容成長系統' | '企業 AI 導入' | 'Wondershare 企業授權';
+type Offer = 'AI 內容成長系統' | '企業 AI 導入' | 'Wondershare 企業授權' | '待評估';
 type SalesView = 'pipeline' | 'automation' | 'delivery' | 'audit';
 
 type AuditEvent = {id: string; action: string; detail: string; createdAt: string};
@@ -107,27 +107,29 @@ const clamp = (value: number) => Math.max(0, Math.min(100, Math.round(value)));
 const scoreLead = (lead: Pick<Lead, 'industry' | 'employeeBand' | 'signals'>) => {
   const coreIndustries = ['醫美', '牙醫', '教育培訓', '專業服務', 'B2B 企業服務'];
   const secondaryIndustries = ['連鎖服務', '健康', '零售品牌', '製造業'];
-  const industry = coreIndustries.some((x) => lead.industry.includes(x)) ? 15 : secondaryIndustries.some((x) => lead.industry.includes(x)) ? 8 : 2;
-  const size = ['20–49', '50–99', '100–300'].includes(lead.employeeBand) ? 8 : lead.employeeBand === '300+' ? 5 : 1;
+  // Unfilled fields score 0: no points for information nobody entered.
+  const industry = !lead.industry ? 0 : coreIndustries.some((x) => lead.industry.includes(x)) ? 15 : secondaryIndustries.some((x) => lead.industry.includes(x)) ? 8 : 2;
+  const size = lead.employeeBand === '未填' ? 0 : ['20–49', '50–99', '100–300'].includes(lead.employeeBand) ? 8 : lead.employeeBand === '300+' ? 5 : 1;
   const s = lead.signals;
   const base = industry + size + (s.multiSite ? 7 : 0) + (s.activeContent ? 5 : 0) + (s.weakVideo ? 10 : 0) + (s.hiring ? 10 : 0) + (s.expansion ? 5 : 0) + (s.aiMention ? 6 : 0) + (s.hasDecisionMaker ? 7 : 0) + (s.publicEmail ? 4 : 0) + (s.existingCustomer ? 15 : 0);
   const penalties = (s.inactive ? 30 : 0) + (s.optOut ? 100 : 0);
   const contentScore = clamp(industry + size + (s.multiSite ? 10 : 0) + (s.activeContent ? 20 : 0) + (s.weakVideo ? 20 : 0) + (s.expansion ? 10 : 0) + (s.hasDecisionMaker ? 8 : 0) + (s.publicEmail ? 5 : 0) - penalties);
   const aiTransformationScore = clamp(industry + size * 2 + (s.aiMention ? 22 : 0) + (s.hiring ? 15 : 0) + (s.multiSite ? 8 : 0) + (s.hasDecisionMaker ? 10 : 0) + (s.publicEmail ? 5 : 0) - penalties);
-  const softwareScore = clamp((lead.industry.includes('教育') ? 25 : 6) + size * 2 + (s.hiring ? 10 : 0) + (s.existingCustomer ? 25 : 0) + (s.hasDecisionMaker ? 10 : 0) + (s.publicEmail ? 8 : 0) - penalties);
+  const softwareScore = clamp((!lead.industry ? 0 : lead.industry.includes('教育') ? 25 : 6) + size * 2 + (s.hiring ? 10 : 0) + (s.existingCustomer ? 25 : 0) + (s.hasDecisionMaker ? 10 : 0) + (s.publicEmail ? 8 : 0) - penalties);
   const best = Math.max(contentScore, aiTransformationScore, softwareScore);
-  const bestOffer: Offer = best === contentScore ? 'AI 內容成長系統' : best === aiTransformationScore ? '企業 AI 導入' : 'Wondershare 企業授權';
+  const bestOffer: Offer = best === 0 ? '待評估' : best === contentScore ? 'AI 內容成長系統' : best === aiTransformationScore ? '企業 AI 導入' : 'Wondershare 企業授權';
   return {contentScore, aiTransformationScore, softwareScore, overallScore: clamp(base - penalties), bestOffer};
 };
 
 const blankLead = (workspaceId: string): Lead => {
   const base: Lead = {
-    id: crypto.randomUUID(), workspaceId, company: '', website: '', industry: '醫美', employeeBand: '20–49', source: 'Wix / moltiai.com',
+    id: crypto.randomUUID(), workspaceId, company: '', website: '', industry: '', employeeBand: '未填', source: '',
     contactName: '', contactTitle: '', email: '', phone: '', stage: 'new', intent: 'UNCLASSIFIED', createdAt: nowIso(), updatedAt: nowIso(), nextActionAt: datePlus(3),
     contentScore: 0, aiTransformationScore: 0, softwareScore: 0, overallScore: 0, bestOffer: 'AI 內容成長系統', qualified: false, disqualifiedReason: '',
     researchSummary: '', aiQualification: '', draftSubject: '', draftBody: '', replyText: '', meetingUrl: 'https://www.moltiai.com/', proposalAmount: 0,
     proposalStatus: 'not_started', lostReason: '', renewalAt: '', followUps: [], milestones: [],
-    signals: {multiSite: false, activeContent: true, weakVideo: true, hiring: false, expansion: false, aiMention: false, hasDecisionMaker: false, publicEmail: false, existingCustomer: false, optOut: false, inactive: false},
+    // Nothing is assumed: every signal starts unchecked until the salesperson has evidence for it.
+    signals: {multiSite: false, activeContent: false, weakVideo: false, hiring: false, expansion: false, aiMention: false, hasDecisionMaker: false, publicEmail: false, existingCustomer: false, optOut: false, inactive: false},
   };
   return {...base, ...scoreLead(base)};
 };
@@ -156,9 +158,10 @@ const classifyIntent = (text: string): Intent => {
   return 'WARM';
 };
 
+const offerText = (lead: Lead) => lead.bestOffer === '待評估' ? 'AI 影音與企業 AI 導入服務' : lead.bestOffer;
 const makeDraft = (lead: Lead) => ({
-  subject: `${lead.company}｜${lead.bestOffer}合作建議`,
-  body: `${lead.contactName || lead.contactTitle || '您好'}：\n\n我是瞬影科技 MoltiAI 的 Michael。我們注意到 ${lead.company} 在${lead.industry}市場持續成長，想分享一個與「${lead.bestOffer}」相關的具體切入點。\n\n我們不是只提供單一工具，而是會先盤點現況、找出可在 30 天內驗證的流程，再協助團隊落地。若合適，我可以用 20 分鐘說明一個針對 ${lead.company} 的初步方案。\n\n是否方便安排時間交流？\n\nMichael｜瞬影科技 MoltiAI\nhttps://www.moltiai.com/`,
+  subject: `${lead.company}｜${offerText(lead)}合作交流`,
+  body: `${lead.contactName || lead.contactTitle || '您好'}：\n\n我是瞬影科技 MoltiAI 的 Michael。想向 ${lead.company} 介紹「${offerText(lead)}」，並請教貴公司目前在這方面的做法。\n\n我們不是只提供單一工具，而是會先盤點現況、找出可在 30 天內驗證的流程，再協助團隊落地。若合適，我可以用 20 分鐘說明一個針對 ${lead.company} 的初步方案。\n\n是否方便安排時間交流？\n\nMichael｜瞬影科技 MoltiAI\nhttps://www.moltiai.com/`,
 });
 
 function ScorePill({label, value}: {label: string; value: number}) {
@@ -175,22 +178,22 @@ function LeadForm({lead, onSave, onCancel}: {lead: Lead; onSave: (lead: Lead) =>
     <div className="formGrid">
       <label>公司名稱<input value={draft.company} onChange={(e) => setField('company', e.target.value)} placeholder="公司 / 品牌名稱"/></label>
       <label>網站<input value={draft.website} onChange={(e) => setField('website', e.target.value)} placeholder="https://"/></label>
-      <label>產業<select value={draft.industry} onChange={(e) => setField('industry', e.target.value)}>{['醫美','牙醫','教育培訓','專業服務','B2B 企業服務','連鎖服務','健康','零售品牌','製造業','其他'].map((x) => <option key={x}>{x}</option>)}</select></label>
-      <label>員工人數<select value={draft.employeeBand} onChange={(e) => setField('employeeBand', e.target.value)}>{['<5','5–19','20–49','50–99','100–300','300+'].map((x) => <option key={x}>{x}</option>)}</select></label>
-      <label>名單來源<input value={draft.source} onChange={(e) => setField('source', e.target.value)}/></label>
+      <label>產業<select value={draft.industry} onChange={(e) => setField('industry', e.target.value)}><option value="">未填</option>{['醫美','牙醫','教育培訓','專業服務','B2B 企業服務','連鎖服務','健康','零售品牌','製造業','其他'].map((x) => <option key={x}>{x}</option>)}</select></label>
+      <label>員工人數<select value={draft.employeeBand} onChange={(e) => setField('employeeBand', e.target.value)}>{['未填','<5','5–19','20–49','50–99','100–300','300+'].map((x) => <option key={x}>{x}</option>)}</select></label>
+      <label>名單來源<input value={draft.source} onChange={(e) => setField('source', e.target.value)} placeholder="例如：官網表單、展會、轉介紹"/></label>
       <label>決策者<input value={draft.contactName} onChange={(e) => setField('contactName', e.target.value)} placeholder="姓名"/></label>
       <label>職稱<input value={draft.contactTitle} onChange={(e) => setField('contactTitle', e.target.value)} placeholder="行銷 / 營運 / HR / IT"/></label>
       <label>Email<input type="email" value={draft.email} onChange={(e) => setField('email', e.target.value)}/></label>
       <label>電話<input value={draft.phone} onChange={(e) => setField('phone', e.target.value)}/></label>
     </div>
-    <h3>Qualification signals</h3>
+    <h3>Qualification signals（只勾你有證據的項目）</h3>
     <div className="signalGrid">
       {([
         ['multiSite','多據點 / 多品牌'],['activeContent','持續做內容 / 廣告'],['weakVideo','影音或 CTA 明顯可改善'],['hiring','近 90 天相關招募'],['expansion','近期擴點 / 新產品'],
         ['aiMention','公開提到 AI / 數位轉型'],['hasDecisionMaker','找到決策者'],['publicEmail','有公開企業信箱'],['existingCustomer','既有客戶'],['inactive','疑似停止營運'],['optOut','明確拒絕聯絡'],
       ] as Array<[keyof Lead['signals'], string]>).map(([key, label]) => <label key={key}><input type="checkbox" checked={draft.signals[key]} onChange={(e) => setSignal(key, e.target.checked)}/><span>{label}</span></label>)}
     </div>
-    <div className="liveScore"><ScorePill label="Content" value={scored.contentScore}/><ScorePill label="AI 導入" value={scored.aiTransformationScore}/><ScorePill label="Software" value={scored.softwareScore}/><div><span>最佳方案</span><strong>{scored.bestOffer}</strong></div></div>
+    <div className="liveScore"><ScorePill label="Content" value={scored.contentScore}/><ScorePill label="AI 導入" value={scored.aiTransformationScore}/><ScorePill label="Software" value={scored.softwareScore}/><div><span>規則推薦方案</span><strong>{scored.bestOffer}</strong></div></div>
     <div className="modalActions"><button onClick={onCancel}>取消</button><button className="primary" disabled={!draft.company.trim()} onClick={() => onSave({...scored, updatedAt: nowIso()})}><CheckCircle2 size={17}/>儲存並評分</button></div>
   </section></div>;
 }
@@ -221,18 +224,23 @@ export function SalesOS({session}: {session: WorkspaceSession}) {
     saveState(next); setSelectedId(lead.id); setEditing(null);
   };
   const runQualification = (lead: Lead) => {
-    const hardFail = lead.signals.optOut ? '已明確拒絕聯絡，永久排除' : lead.signals.inactive ? '公司疑似停止營運，停止開發' : !lead.email && !lead.phone ? '沒有可驗證聯絡方式，先進 Nurture' : '';
+    // Only an explicit opt-out or a closed business ends a lead. Missing contact details is a to-do, not a loss.
+    const blocked = lead.signals.optOut ? '已明確拒絕聯絡，永久排除' : lead.signals.inactive ? '公司疑似停止營運，停止開發' : '';
+    const missingContact = !lead.email && !lead.phone ? '尚無可驗證的聯絡方式（Email 或電話），先補資料，暫不開發' : '';
     const tier = lead.overallScore >= 85 ? 'A+' : lead.overallScore >= 70 ? 'A' : lead.overallScore >= 50 ? 'B' : 'C';
-    const summary = hardFail || `${tier} Lead。${lead.bestOffer}為最高適配方案；先驗證「${lead.industry}、${lead.employeeBand} 人、${lead.signals.hiring ? '近期招募' : '無招募訊號'}、${lead.signals.expansion ? '正在擴張' : '尚無擴張訊號'}」後再送出開發信。`;
-    updateLead(lead.id, {qualified: !hardFail && lead.overallScore >= 50, disqualifiedReason: hardFail, aiQualification: summary, stage: hardFail ? 'lost' : 'qualified'}, 'AI_QUALIFIED', `${lead.company}｜${summary}`);
+    const checked = [lead.signals.hiring && '近期招募', lead.signals.expansion && '擴點／新產品', lead.signals.aiMention && '提到 AI／數位轉型', lead.signals.activeContent && '持續做內容', lead.signals.weakVideo && '影音可改善'].filter(Boolean).join('、');
+    const summary = blocked || `規則評分 ${tier}（依你填的欄位與勾選的訊號計算，不是 AI 判斷）。已勾選訊號：${checked || '無'}。目前最適配方案：${lead.bestOffer}。${missingContact ? `${missingContact}。` : ''}開發前請先人工查證官網、新聞與招募頁。`;
+    const nextStage: Stage = blocked ? 'lost' : !missingContact && lead.stage === 'new' ? 'qualified' : lead.stage;
+    updateLead(lead.id, {qualified: !blocked && !missingContact && lead.overallScore >= 50, disqualifiedReason: blocked || missingContact, aiQualification: summary, stage: nextStage}, 'RULE_SCORED', `${lead.company}｜${summary}`);
   };
   const runResearch = (lead: Lead) => {
-    const summary = `研究 Brief｜${lead.company}\n• 產業 / 規模：${lead.industry}，${lead.employeeBand} 人\n• 公開訊號：${[lead.signals.hiring && '招募', lead.signals.expansion && '擴張', lead.signals.aiMention && 'AI / 數位轉型', lead.signals.activeContent && '持續內容'].filter(Boolean).join('、') || '待補'}\n• 決策者：${lead.contactName || '待找'} ${lead.contactTitle || ''}\n• 建議切入：${lead.bestOffer}\n• 事實查核：正式寄送前仍需人工讀取官網、LinkedIn、社群、新聞與招募頁。`;
-    updateLead(lead.id, {researchSummary: summary, stage: 'research'}, 'RESEARCH_CREATED', `${lead.company} 公司研究 Brief`);
+    const summary = `依表單整理的摘要（非線上研究）｜${lead.company}\n• 產業 / 規模：${lead.industry || '未填'}，${lead.employeeBand === '未填' ? '人數未填' : `${lead.employeeBand} 人`}\n• 已勾選訊號：${[lead.signals.hiring && '招募', lead.signals.expansion && '擴張', lead.signals.aiMention && 'AI / 數位轉型', lead.signals.activeContent && '持續內容'].filter(Boolean).join('、') || '無'}\n• 決策者：${lead.contactName || '待找'} ${lead.contactTitle || ''}\n• 目前最適配方案：${lead.bestOffer}\n• 事實查核：以上只整理你填的資料；正式聯絡前需人工讀取官網、LinkedIn、社群、新聞與招募頁。`;
+    updateLead(lead.id, {researchSummary: summary}, 'BRIEF_FROM_FORM', `${lead.company} 依表單整理摘要`);
   };
   const generateDraft = (lead: Lead) => {
     const draft = makeDraft(lead);
-    updateLead(lead.id, {draftSubject: draft.subject, draftBody: draft.body, stage: 'contacted'}, 'GMAIL_DRAFT_CREATED', `${lead.company} 開發信草稿（尚未寄出）`);
+    // Creating a draft does not contact anyone, so the stage does not change.
+    updateLead(lead.id, {draftSubject: draft.subject, draftBody: draft.body}, 'LOCAL_DRAFT_CREATED', `${lead.company} 本機草稿（尚未寄出，也未建立 Gmail 草稿）`);
   };
   const createFollowUps = (lead: Lead) => {
     const followUps: FollowUp[] = ([3, 7, 14] as const).map((day) => ({id: crypto.randomUUID(), day, dueAt: datePlus(day), status: 'pending', subject: `Re: ${lead.draftSubject || `${lead.company}合作建議`}`, body: day === 3 ? '想確認您是否有看到前一封信；若目前正在評估 AI / 內容流程，我可以先整理一頁切入建議。' : day === 7 ? '補充一個同產業常見情境：先以 30 天 Pilot 驗證工時與品質，再決定是否擴大。' : '這是最後一次跟進；若時機尚未成熟，我可以在下一季再聯絡，也歡迎直接告訴我不需後續。'}));
@@ -265,15 +273,15 @@ export function SalesOS({session}: {session: WorkspaceSession}) {
 
     {view === 'pipeline' && <>
       <section className="salesToolbar"><div className="searchBox"><Search size={17}/><input value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} placeholder="搜尋公司、聯絡人、產業"/></div><span><Filter size={15}/> 所有資料均限制在 {session.workspaceName}</span></section>
-      {state.leads.length === 0 && <div className="emptyState salesEmpty"><Inbox/><p>這個工作區還沒有潛在客戶。按右上角「新增潛在客戶」建立第一筆。</p></div>}
-      <section className="pipelineBoard">{stages.map((stage) => <div className="pipelineColumn" key={stage.id}><header><span>{stage.label}</span><strong>{filtered.filter((lead) => lead.stage === stage.id).length}</strong></header>{filtered.filter((lead) => lead.stage === stage.id).map((lead) => <button key={lead.id} className={selected?.id === lead.id ? 'selected' : ''} onClick={() => setSelectedId(lead.id)}><div><strong>{lead.company}</strong><span className={`intent ${lead.intent.toLowerCase()}`}>{lead.intent === 'UNCLASSIFIED' ? lead.overallScore : lead.intent}</span></div><small>{lead.bestOffer}</small><span>{lead.contactName || '待找決策者'} · {lead.industry}</span></button>)}</div>)}</section>
+      {state.leads.length === 0 && <div className="emptyState salesEmpty"><Inbox/><p>這個工作區還沒有潛在客戶。按上方的「新增潛在客戶」建立第一筆。</p></div>}
+      <section className="pipelineBoard">{stages.map((stage) => <div className="pipelineColumn" key={stage.id}><header><span>{stage.label}</span><strong>{filtered.filter((lead) => lead.stage === stage.id).length}</strong></header>{filtered.filter((lead) => lead.stage === stage.id).map((lead) => <button key={lead.id} className={selected?.id === lead.id ? 'selected' : ''} onClick={() => setSelectedId(lead.id)}><div><strong>{lead.company}</strong><span className={`intent ${lead.intent.toLowerCase()}`}>{lead.intent === 'UNCLASSIFIED' ? lead.overallScore : lead.intent}</span></div><small>{lead.bestOffer}</small><span>{lead.contactName || '待找決策者'} · {lead.industry || '產業未填'}</span></button>)}</div>)}</section>
       {selected && <section className="leadDetail">
-        <div className="leadSummary"><div><span className="eyebrow">ACCOUNT 360</span><h2>{selected.company}</h2><p>{selected.industry} · {selected.employeeBand} 人 · {selected.source}</p></div><div className="detailActions"><button onClick={() => setEditing(selected)}>編輯</button><select value={selected.stage} onChange={(e) => updateLead(selected.id, {stage: e.target.value as Stage}, 'STAGE_CHANGED', `${selected.company} → ${stageLabel(e.target.value as Stage)}`)}>{stages.map((stage) => <option key={stage.id} value={stage.id}>{stage.label}</option>)}</select></div></div>
-        {selected.disqualifiedReason && <div className="hardFilter"><Filter size={18}/><div><strong>Hard filter</strong><span>{selected.disqualifiedReason}</span></div></div>}
+        <div className="leadSummary"><div><span className="eyebrow">ACCOUNT 360</span><h2>{selected.company}</h2><p>{selected.industry || '產業未填'} · {selected.employeeBand === '未填' ? '人數未填' : `${selected.employeeBand} 人`} · {selected.source || '來源未填'}</p></div><div className="detailActions"><button onClick={() => setEditing(selected)}>編輯</button><select value={selected.stage} onChange={(e) => updateLead(selected.id, {stage: e.target.value as Stage}, 'STAGE_CHANGED', `${selected.company} → ${stageLabel(e.target.value as Stage)}`)}>{stages.map((stage) => <option key={stage.id} value={stage.id}>{stage.label}</option>)}</select></div></div>
+        {selected.disqualifiedReason && <div className="hardFilter"><Filter size={18}/><div><strong>注意</strong><span>{selected.disqualifiedReason}</span></div></div>}
         <div className="detailGrid">
-          <div className="scorePanel"><h3>Multi-score Lead Scoring</h3><ScorePill label="content_score" value={selected.contentScore}/><ScorePill label="ai_transformation_score" value={selected.aiTransformationScore}/><ScorePill label="software_score" value={selected.softwareScore}/><div className="routeOffer"><span>Best-offer routing</span><strong>{selected.bestOffer}</strong></div><button className="primary" onClick={() => runQualification(selected)}><Sparkles size={17}/>AI Qualification</button>{selected.aiQualification && <p>{selected.aiQualification}</p>}</div>
-          <div className="contactPanel"><h3>決策者與聯絡方式</h3><dl><dt>姓名 / 職稱</dt><dd>{selected.contactName || '待找'} {selected.contactTitle}</dd><dt>Email</dt><dd>{selected.email || '待補'}</dd><dt>電話</dt><dd>{selected.phone || '待補'}</dd><dt>網站</dt><dd>{selected.website || '待補'}</dd></dl><button onClick={() => runResearch(selected)}><FileSearch size={17}/>建立公司研究 Brief</button>{selected.researchSummary && <pre>{selected.researchSummary}</pre>}</div>
-          <div className="outreachPanel"><h3>Gmail 草稿與 Follow-up</h3><div className="buttonRow"><button onClick={() => generateDraft(selected)}><Mail size={17}/>產生草稿</button><button disabled={!selected.draftBody} onClick={() => createFollowUps(selected)}><Clock3 size={17}/>Day 3 / 7 / 14</button></div>{selected.draftBody ? <><input value={selected.draftSubject} onChange={(e) => updateLead(selected.id, {draftSubject: e.target.value}, 'DRAFT_EDITED', `${selected.company} 主旨已更新`)}/><textarea value={selected.draftBody} onChange={(e) => updateLead(selected.id, {draftBody: e.target.value}, 'DRAFT_EDITED', `${selected.company} 內文已更新`)}/><div className="buttonRow"><button onClick={() => navigator.clipboard.writeText(`${selected.draftSubject}\n\n${selected.draftBody}`)}>複製</button><a className="buttonLink" href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(selected.email)}&su=${encodeURIComponent(selected.draftSubject)}&body=${encodeURIComponent(selected.draftBody)}`} target="_blank" rel="noreferrer"><Send size={16}/>在 Gmail 開啟</a></div><small>只產生草稿；寄送前保留人工核准。</small></> : <p className="emptyCopy">完成 AI Qualification 與研究後建立個人化開發信。</p>}</div>
+          <div className="scorePanel"><h3>規則評分（非 AI）</h3><ScorePill label="content_score" value={selected.contentScore}/><ScorePill label="ai_transformation_score" value={selected.aiTransformationScore}/><ScorePill label="software_score" value={selected.softwareScore}/><div className="routeOffer"><span>規則推薦方案</span><strong>{selected.bestOffer}</strong></div><button className="primary" onClick={() => runQualification(selected)}><Sparkles size={17}/>規則評分</button>{selected.aiQualification && <p>{selected.aiQualification}</p>}</div>
+          <div className="contactPanel"><h3>決策者與聯絡方式</h3><dl><dt>姓名 / 職稱</dt><dd>{selected.contactName || '待找'} {selected.contactTitle}</dd><dt>Email</dt><dd>{selected.email || '待補'}</dd><dt>電話</dt><dd>{selected.phone || '待補'}</dd><dt>網站</dt><dd>{selected.website || '待補'}</dd></dl><button onClick={() => runResearch(selected)}><FileSearch size={17}/>依表單整理摘要</button>{selected.researchSummary && <pre>{selected.researchSummary}</pre>}</div>
+          <div className="outreachPanel"><h3>開發信草稿（只存在本機）與 Follow-up</h3><div className="buttonRow"><button onClick={() => generateDraft(selected)}><Mail size={17}/>產生草稿</button><button disabled={!selected.draftBody} onClick={() => createFollowUps(selected)}><Clock3 size={17}/>Day 3 / 7 / 14</button></div>{selected.draftBody ? <><input value={selected.draftSubject} onChange={(e) => updateLead(selected.id, {draftSubject: e.target.value}, 'DRAFT_EDITED', `${selected.company} 主旨已更新`)}/><textarea value={selected.draftBody} onChange={(e) => updateLead(selected.id, {draftBody: e.target.value}, 'DRAFT_EDITED', `${selected.company} 內文已更新`)}/><div className="buttonRow"><button onClick={() => navigator.clipboard.writeText(`${selected.draftSubject}\n\n${selected.draftBody}`)}>複製</button><a className="buttonLink" href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(selected.email)}&su=${encodeURIComponent(selected.draftSubject)}&body=${encodeURIComponent(selected.draftBody)}`} target="_blank" rel="noreferrer"><Send size={16}/>在 Gmail 開啟</a></div><small>只產生草稿；寄送前保留人工核准。</small></> : <p className="emptyCopy">按「產生草稿」建立本機草稿；不會寄出，也不會在 Gmail 建立草稿，階段不會改變。</p>}</div>
           <div className="replyPanel"><h3>回覆意圖分類</h3><textarea value={selected.replyText} onChange={(e) => updateLead(selected.id, {replyText: e.target.value}, 'REPLY_CAPTURED', `${selected.company} 回覆內容已更新`)} placeholder="貼上客戶回覆，分類 HOT / WARM / LATER / NO"/><button onClick={() => classify(selected)} disabled={!selected.replyText.trim()}><MessageSquareText size={17}/>分類回覆</button><div className={`intentResult ${selected.intent.toLowerCase()}`}>{selected.intent}</div></div>
           <div className="meetingPanel"><h3>會議與提案</h3><label>預約連結<input value={selected.meetingUrl} onChange={(e) => updateLead(selected.id, {meetingUrl: e.target.value}, 'MEETING_LINK_UPDATED', selected.company)}/></label><div className="buttonRow"><a className="buttonLink" href={selected.meetingUrl} target="_blank" rel="noreferrer"><CalendarCheck size={16}/>開啟預約</a><button onClick={() => updateLead(selected.id, {stage: 'meeting'}, 'MEETING_BOOKED', `${selected.company} 會議已預約`)}>標記已預約</button></div><label>報價金額<input type="number" value={selected.proposalAmount || ''} onChange={(e) => updateLead(selected.id, {proposalAmount: Number(e.target.value), stage: 'proposal', proposalStatus: 'draft'}, 'PROPOSAL_UPDATED', `${selected.company} NT$ ${e.target.value}`)}/></label><select value={selected.proposalStatus} onChange={(e) => updateLead(selected.id, {proposalStatus: e.target.value as Lead['proposalStatus'], stage: 'proposal'}, 'PROPOSAL_STATUS', `${selected.company} → ${e.target.value}`)}><option value="not_started">尚未建立</option><option value="draft">草稿</option><option value="sent">已寄出</option><option value="accepted">接受</option><option value="declined">拒絕</option></select></div>
           <div className="outcomePanel"><h3>Won / Lost → Onboarding</h3><p>成交後自動建立 30 日交付節點與 90 日續約提醒。</p><div className="buttonRow"><button className="successButton" onClick={() => markWon(selected)}><BadgeCheck size={17}/>標記成交</button><button onClick={() => updateLead(selected.id, {stage: 'lost', lostReason: selected.lostReason || '未符合目前優先級'}, 'DEAL_LOST', selected.company)}>標記未成交</button></div></div>
