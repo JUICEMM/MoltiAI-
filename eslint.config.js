@@ -13,6 +13,8 @@ export default tseslint.config(
       '.vercel/**',
       'dist/**',
       'coverage/**',
+      'tmp/**',
+      'evidence/**',
       'MoltiAI-/**',
       'public/**',
     ],
