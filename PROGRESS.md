@@ -19,8 +19,8 @@
 | 4 | 授權：共用授權模組、Google 登入四端點、簽章 session cookie、所有 `/api/**` 授權、middleware、CORS、安全標頭、`GET /api/v2/health` | 已完成；總經理 2026-12-10 驗收 PASS（Preview 實測） |
 | 5 | Neon：`task_audit`、`usage_counters`、migrations；`services/` 預算護欄骨架；API 接上用量計數與稽核 | 程式層面總經理 2026-12-11 驗收 PASS；Neon Preview 已 migrate；**M0-d PASS、M0-k PASS**（2026-12-11 開發者實測，證據見「第 5 段實測」，待總經理複核） |
 | 6 | Render worker 授權（只寫程式與部署說明，不部署） | 程式與單元測試完成（見「第 6 段紀錄」）；**M0-j 待部署後實測** |
-| 7 | 前端：URL 路由、深色 tokens、側邊欄／手機選單、共用元件、登入頁、首頁中控台骨架、`/org`、移除三支補丁腳本與寫死資料、修 375px 溢出 | 規劃中 |
-| 8 | `scripts/accept/viewport.mjs`（Playwright 375／1440 截圖與 scrollWidth） | 規劃中 |
+| 7 | 前端：URL 路由、深色 tokens、側邊欄／手機選單、共用元件、登入頁、首頁中控台骨架、`/org`、移除三支補丁腳本與寫死資料、修 375px 溢出 | 已完成（`f616aee`；本機實測，見「第 7 段紀錄」；**待總經理在 Preview 驗收**） |
+| 8 | `scripts/accept/viewport.mjs`（Playwright 375／1440 截圖與 scrollWidth） | 已完成（`f6cb06a`；本機實測全部通過；**待總經理在 Preview 驗收**） |
 
 ## 基準檢查（2026-12-10，Asia/Taipei；`main` @ `0609c46`；本機 Windows 11）
 
@@ -259,9 +259,77 @@ Commits：`c881812`（worker 端）、`470dc8e`（網站端呼叫與代理）。
 4. **時機注意**：步驟 3 之後，**目前的 Production（`main`）仍是瀏覽器直連 worker，Video Factory 渲染會失效**（URL 分析會退回手動資料）。建議等本分支合併上 Production 時再做步驟 3，或由 Michael 接受短暫停用。
 5. **總經理（Preview 實測 M0-j）**：不帶憑證、帶錯誤憑證呼叫 worker `/render`、`/out/x.mp4`、`/health` → 401；帶非白名單 `Origin` → 403 且無 `Access-Control-Allow-Origin`；登入後在 Video Factory 渲染一支，Network 面板只出現 `/api/video/*`。
 
+## 第 7 段紀錄（前端路由、深色主題、首頁骨架，2026-12-14）
+
+Commit：`f616aee`（每個 commit 單獨通過 typecheck、lint、test、build）。Michael 2026-12-14 指示「照原本範圍繼續做第 3 到 8 段」，故未等總經理另行派工。
+
+**路由**（`src/routes.ts` 純函式＋`src/router.tsx` History API；**無新增套件**）
+- `/`、`/kpi`、`/war-room`、`/video-analysis`、`/video-factory`、`/filmora`、`/vidgo`、`/org`、`/agents/:id`（`grok`／`codex`／`gemini`），其他路徑顯示 404 頁（不是首頁、不是空白）。
+- 舊連結導向：`?view=dashboard|sales|agents|management|analyze|create|video-factory`、`/dashboard`、`/sales`、`/analyze`、`/create`；`/?intake=1` → `/war-room?intake=1`（開啟新增潛在客戶表單）；結尾斜線正規化；保留其他 query 參數。
+- `/api/*` 未被 SPA fallback 吃掉（`/api/v2/health` 本機實測仍回 JSON）。
+
+**登入（前端）**：`src/auth.tsx` 只呼叫 `GET /api/auth/session`；未登入時任何路徑都顯示「使用 Google 登入」畫面，按鈕連到 `/api/auth/google/start?returnTo=<目前頁面>`（只接受站內路徑、不接受 `/api/`）；403（帳號不在 allowlist）、503（伺服器未設定）、連線錯誤各有說明。側邊欄有登出（`POST /api/auth/logout`）。前端不判斷登入結果，一律以伺服器 session 為準。
+
+**移除**
+- 寫死的工作區登入 `src/workspace-auth.tsx`（`michaelWorkspaceSession`）。
+- Sales OS 示範種子（`seedState`）；舊版本存在瀏覽器裡的那一筆占位商機（`demo@example.com`＋`https://example.com`）載入時自動濾掉。空看板顯示空狀態。
+- 首頁寫死的 `100%`、`30 日` 指標與 `SalesDashboardSnapshot`。
+- 三支 DOM 補丁腳本 `public/ai-org-layout.js`、`public/competitor-fix.js`、`public/video-factory-v2.js` 與 `index.html` 的載入。必要行為併回 React：
+  - 分析報告改用瀏覽器列印（`window.print()`＋列印樣式只印報告），中文不亂碼；移除原本手刻 Type1 字型 PDF（會亂碼）。
+  - 競品清單中的已驗證 YouTube 連結變成可點連結（`rel="noopener noreferrer"`），標題「市場競品與標竿內容分析」附已驗證數量。
+  - 影片生成按鈕下方的冷啟動說明。
+  - `ai-org-layout.js` 的「DeepSeek 任務路由」與「角色工作台」沒有搬：與 `/org` 既有的部門 Agent 工作台功能重複；其「實際引擎皆為 DeepSeek」的揭露改為 `/org` 頁首的明確說明。
+  - `video-factory-v2.js` 只是把 SVG 加回上傳類型（第 6 段已刻意移除）與改標題文字，不需保留。
+
+**頁面**
+- `/`（Command Center 骨架）：三張 Agent 卡（Grok Premium、ChatGPT Codex Plus、Gemini Pro）只顯示名稱、職責、「建置中」徽章、Open（`/agents/:id`）與 Open in New Tab（決策 6 的三個網址）；KPI、Pipeline 區塊顯示「建置中（V2-M2／M3）」，**不顯示任何數字**；快捷入口：ANALYZE URL、SCRIPT / 15S VIDEO、Filmora、Vidgo。
+- `/kpi`、`/filmora`、`/vidgo`、`/agents/:id`：建置中頁，說明將來的資料來源，不編造內容。
+- `/war-room`：沿用 Sales OS（9 階段），頁首標示「資料只存在這個瀏覽器（localStorage）；V2-M3 改為資料庫與七階段看板」。
+- `/video-analysis`、`/video-factory`：沿用既有功能（M4、M5 重做）。
+- `/org`：原組織圖與管理／自動化藍圖，頁首揭露「實際執行引擎：DeepSeek」。
+- 瀏覽器既有資料遷移：舊工作區鍵 `ws_moltiai_michael` 的 Sales OS 與 Agent 執行紀錄一次性搬到 V2 工作區 `moltiai`（不覆蓋已存在的新資料），並清掉舊的本機登入資料。
+
+**版面與主題**（`src/theme.css`、`src/layout.tsx`、`src/components/ui.tsx`）
+- 單一深色 token（CSS 變數）、`color-scheme: dark`、`<meta name="color-scheme" content="dark">`、`theme-color`。
+- 桌面固定側邊欄（順序依 CLAUDE_HANDOFF §6）；900px 以下改為頂部列＋漢堡選單（滑出、Esc／點背景關閉、切頁自動關閉）。
+- 共用元件：`Card`、`StatusBadge`、`EmptyState`、`ErrorState`、`LoadingState`、`BuildingState`、`DataSourceNote`。
+- 可點元素最小 44×44；grid 子元素 `min-width:0`，寬內容在自己的容器內捲動。
+
+**本機實測（2026-12-14，`npm run build` 後以 `node .output/server/index.mjs` 在 127.0.0.1 啟動，Edge＋Playwright）**
+- 登入狀態用本機臨時 `SESSION_SECRET`（只存在被 `.gitignore` 排除的 `tmp/`，非真實密鑰）簽一個 `michael@moltiai.com` 的 session；未登入狀態另跑一次。
+- `scripts/accept/viewport.mjs`：12 個路徑 × 2 個尺寸 × 已登入／未登入，**全部 PASS**——HTTP 200、`scrollWidth ≤ 375／1440`（基準 670）、`color-scheme: dark`、亮色區塊 0、小於 44px 的可點元素 0、預期頁面有渲染（未登入時為登入頁）；`/api/v2/health` 回 JSON。
+- 互動檢查 11 項全部 PASS：`?view=analyze` 導向、`?intake=1` 開表單、手機選單開關與 44px、側邊欄切頁不重新載入、選單切頁後關閉、瀏覽器上一頁、F5 留在原頁、Open in New Tab `rel`、未登入時 `returnTo` 帶原路徑、未登入呼叫受保護 API 仍 401。
+- `npm test` 11 檔 170 項通過（新增 `tests/routes.test.ts` 29 項、`tests/storage.test.ts` 5 項）；typecheck 0、lint 0 warnings、build exit 0、`npm ci` exit 0。
+- 驗收 grep：`michaelWorkspaceSession|seedState|示範` in `src` → 0；`index.html` 補丁腳本 → 0；`public/*.js` → 0；建置輸出 `sk-`／`AIza` → 0。A-DATA grep（`demo|示範|mock|fixture|faker|Math.random`）在正式程式命中 4 處，皆非假資料：`src/legacy/sales-os.tsx` 兩行註解、一行過濾舊占位商機的條件、一行回覆意圖分類關鍵字（客戶回信寫「demo」視為 HOT）。
+
+**已知限制**
+- 尚未在 Preview 上驗收（需總經理以 Google 登入或 session 執行 `scripts/accept/viewport.mjs`）。
+- `/video-analysis` 仍沿用舊分析流程：AI 失敗時顯示「本機規則草稿（並非 AI 結果）」並明確標示；M4 依規格改為錯誤＋重試。
+- `/war-room` 資料仍在瀏覽器 localStorage，Sales OS 的「AI Qualification」是本機規則評分（非 AI 呼叫）；M3 重做。
+- 部門 Agent 執行紀錄仍存在瀏覽器（只是方便查看的歷史）。
+- A-DARK 的 `axe-core` 對比檢查尚未加入腳本（目前以 token 設計確保：主要文字對背景約 15:1、次要文字約 7:1）。
+- Google 登入失敗（例如 403 非 allowlist）時，callback 回傳的是 JSON 錯誤頁（伺服器端第 4 段行為），沒有導回前端錯誤畫面。
+
+## 第 8 段紀錄（驗收截圖腳本，2026-12-14）
+
+Commit：`f6cb06a`。`scripts/accept/viewport.mjs`（Playwright，唯讀，不送表單、不呼叫付費端點）：
+
+```
+node scripts/accept/viewport.mjs <BASE> [OUT_DIR=evidence]
+# 選用環境變數（不會印出值）：
+#   VERCEL_PROTECTION_BYPASS  Preview 的 Deployment Protection 繞過標頭
+#   MOLTI_SESSION_COOKIE      已登入 session cookie 的值（檢查登入後頁面）
+#   PLAYWRIGHT_CHANNEL        例如 msedge／chrome，使用本機已安裝的瀏覽器
+```
+
+- 路徑：上述 11 個路由＋一個不存在路徑（應為 404 頁）；尺寸 375×812、1440×900；每頁全頁截圖＋`report.json`。
+- 檢查：HTTP 200、`scrollWidth ≤ 寬度`、`color-scheme: dark`、背景亮度 > 0.5 的區塊數 0、小於 44×44 的可點元素數 0（核取方塊另計）、預期的 `data-testid` 已渲染；另測 `GET /api/v2/health` 回 JSON。任一失敗 exit 1。
+- 新增套件：`@playwright/test@1.57.0`（Apache-2.0、免費，devDependency）。不下載瀏覽器亦可用 `PLAYWRIGHT_CHANNEL=msedge`；在 CI 或 Linux 需另執行 `npx playwright install chromium`（免費）。
+
 ## 下一步
 
+- 總經理：在 Preview 驗收第 7、8 段（Google 登入後取得 session，或用 `MOLTI_SESSION_COOKIE` 執行 `scripts/accept/viewport.mjs`），並判定 V2-M0 整卡。
 - 總經理：複核「第 5 段實測」M0-d、M0-k 證據。
 - Michael：在 Neon 主控台確認資料庫區域（vercel CLI 查不到）；Production 目前未連 Neon，上線前需另外決定是否連接並 migrate。
 - Michael：依上方「部署順序」處理 `WORKER_SHARED_SECRET` 與 worker 部署；之後總經理實測 M0-j。
-- 第 7 段（前端路由與骨架）待總經理派工。
+- V2-M0 八段皆已有程式；整卡 PASS 前不開始 V2-M8a。
