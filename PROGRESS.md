@@ -304,8 +304,8 @@ Commit：`f616aee`（每個 commit 單獨通過 typecheck、lint、test、build�
 
 **已知限制**
 - 尚未在 Preview 上驗收（需總經理以 Google 登入或 session 執行 `scripts/accept/viewport.mjs`）。
-- `/video-analysis` 仍沿用舊分析流程：AI 失敗時顯示「本機規則草稿（並非 AI 結果）」並明確標示；M4 依規格改為錯誤＋重試。
-- `/war-room` 資料仍在瀏覽器 localStorage，Sales OS 的「AI Qualification」是本機規則評分（非 AI 呼叫）；M3 重做。
+- （已於裁判審查後修正：AI 失敗改為錯誤＋重試，見下方「獨立裁判審查後的修正」。）
+- `/war-room` 資料仍在瀏覽器 localStorage，評分為本機規則（已標示「非 AI」）；M3 重做。
 - 部門 Agent 執行紀錄仍存在瀏覽器（只是方便查看的歷史）。
 - A-DARK 的 `axe-core` 對比檢查尚未加入腳本（目前以 token 設計確保：主要文字對背景約 15:1、次要文字約 7:1）。
 - Google 登入失敗（例如 403 非 allowlist）時，callback 回傳的是 JSON 錯誤頁（伺服器端第 4 段行為），沒有導回前端錯誤畫面。
@@ -323,11 +323,30 @@ node scripts/accept/viewport.mjs <BASE> [OUT_DIR=evidence]
 ```
 
 - 路徑：上述 11 個路由＋一個不存在路徑（應為 404 頁）；尺寸 375×812、1440×900；每頁全頁截圖＋`report.json`。
-- 檢查：HTTP 200、`scrollWidth ≤ 寬度`、`color-scheme: dark`、背景亮度 > 0.5 的區塊數 0、小於 44×44 的可點元素數 0（核取方塊另計）、預期的 `data-testid` 已渲染；另測 `GET /api/v2/health` 回 JSON。任一失敗 exit 1。
+- 檢查：HTTP 200、`scrollWidth ≤ 寬度`、`color-scheme: dark`、背景亮度 > 0.5 的區塊數 0、小於 44×44 的可點元素數 0（含核取方塊，`1f88484` 起）、預期的 `data-testid` 已渲染；另測 `GET /api/v2/health` 回 JSON。任一失敗 exit 1。
 - 新增套件：`@playwright/test@1.57.0`（Apache-2.0、免費，devDependency）。不下載瀏覽器亦可用 `PLAYWRIGHT_CHANNEL=msedge`；在 CI 或 Linux 需另執行 `npx playwright install chromium`（免費）。
+
+## 獨立裁判審查後的修正（2026-12-14）
+
+開發者自己不判 PASS，所以另開一個沒看過實作過程的 AI 裁判，以 `224e1f4` 依 ACCEPTANCE 實測，並要求「當作真人操作」。裁判判 FAIL 的項目與處理：
+
+| # | 裁判發現 | 處理 | Commit |
+|---|---|---|---|
+| 1 | G9（P0）War Room 把猜測當事實：訊號預設勾選、人數預設 20–49、產生草稿就把階段改成「已聯繫」、「AI Qualification」其實是規則、缺聯絡人直接標「未成交」、草稿寫了沒根據的「持續成長」 | 預設全不勾、產業/人數預設「未填」，沒證據時推薦「待評估」；按鈕改「規則評分（非 AI）」「依表單整理摘要」；缺聯絡人只是提示；本機草稿不改階段；刪掉無根據句子 | `099580a` |
+| 2 | 已登入時不存在的 `/api/*` 回 200 HTML | `server/api/[...].ts` 回 404 JSON `not_found` | `5caa0da` |
+| 3 | 影片分析 AI 失敗時仍顯示規則範本報告與 PDF；錯誤顯示原始 JSON、怪罪 DeepSeek；未設定 Google 登入時按鈕跳到原始 JSON 頁 | 失敗只顯示原因＋重試，不出範本；錯誤碼翻成白話（預算護欄、登入、權限）；登入按鈕先檢查，未設定時顯示可讀訊息 | `099580a` |
+| 4 | 登出只清 cookie，複製的 cookie 12 小時內仍可用 | 登出寫入每位使用者的截止時間（`auth_session_cutoff`，migration 0002，以 email 的 sha256 為鍵），之前簽發的 session 一律 401 `session_revoked`；沒有資料庫時照樣清 cookie 並回報 `allSessionsRevoked:false`；資料庫檢查出錯時拒絕（503） | `5caa0da` |
+| 5 | 手機：War Room 表單 11 個核取方塊只有 13×13；檢查腳本把核取方塊排除；品牌色白字對比 4.2:1 | 核取方塊 44×44；腳本不再排除；accent 改 `#5a43e6`（6.2:1） | `1f88484` |
+| — | M0-a gitleaks 歷史 3 筆 | Michael 已決定：視為作廢、不改寫歷史（結案） | — |
+
+**本機實測（build 後 127.0.0.1:3999，Edge）**：viewport 12 路徑 × 2 尺寸 × 已登入／未登入全部 PASS；互動檢查由 11 項增為 22 項全部 PASS（新增：表單核取方塊 44×44 且未預先勾選、產業/人數顯示「未填」、無證據推薦「待評估」、規則評分不把缺聯絡人標成未成交、草稿不改階段、舊標籤已消失、已登入的未知 API 回 404 JSON、登出回報是否撤銷全部 session、未設定 Google 時登入按鈕顯示可讀訊息）。`npm test` 12 檔 178 項、typecheck 0、lint 0、build 0、gitleaks staged 0。
+
+**待辦（需授權）**：migration 0002 尚未套用到任何資料庫。Preview 的 Neon 套用前登出只會清 cookie（`allSessionsRevoked:false`），不會撤銷其他複製的 session。
 
 ## 下一步
 
+- 獨立裁判以新 SHA 重測（進行中）。
+- 「找客戶」需求草案交 Michael 與總經理審（規格目前沒有任何模組負責找新客戶）。
 - 總經理：在 Preview 驗收第 7、8 段（Google 登入後取得 session，或用 `MOLTI_SESSION_COOKIE` 執行 `scripts/accept/viewport.mjs`），並判定 V2-M0 整卡。
 - 總經理：複核「第 5 段實測」M0-d、M0-k 證據。
 - Michael：在 Neon 主控台確認資料庫區域（vercel CLI 查不到）；Production 目前未連 Neon，上線前需另外決定是否連接並 migrate。
