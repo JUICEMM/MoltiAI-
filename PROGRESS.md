@@ -341,11 +341,23 @@ node scripts/accept/viewport.mjs <BASE> [OUT_DIR=evidence]
 
 **本機實測（build 後 127.0.0.1:3999，Edge）**：viewport 12 路徑 × 2 尺寸 × 已登入／未登入全部 PASS；互動檢查由 11 項增為 22 項全部 PASS（新增：表單核取方塊 44×44 且未預先勾選、產業/人數顯示「未填」、無證據推薦「待評估」、規則評分不把缺聯絡人標成未成交、草稿不改階段、舊標籤已消失、已登入的未知 API 回 404 JSON、登出回報是否撤銷全部 session、未設定 Google 時登入按鈕顯示可讀訊息）。`npm test` 12 檔 178 項、typecheck 0、lint 0、build 0、gitleaks staged 0。
 
-**待辦（需授權）**：migration 0002 尚未套用到任何資料庫。Preview 的 Neon 套用前登出只會清 cookie（`allSessionsRevoked:false`），不會撤銷其他複製的 session。
+**待辦（需授權）**：migration 0002 尚未套用到任何資料庫。
+
+### 裁判第二輪（`f91cb8e`）與修正
+
+裁判判定：上輪 FAIL 項目本機全部修正、回歸全過，但整卡 FAIL，原因兩項：
+
+- **P0-1**：`f91cb8e` 在資料庫已設定、但沒有 `auth_session_cutoff` 表時，每個已登入 API 都會回 503（連登出也是），Preview 正是這個狀態。上一版本節寫的「套用前登出只會清 cookie」與實際不符。**修正**：查不到該表（Postgres 42P01）視同沒有撤銷功能——照常放行，登出回 `allSessionsRevoked:false`；其他資料庫錯誤仍回 503。新增單元測試。
+- **P1-2**：勾了「明確拒絕聯絡」的名單仍可產生開發信、開 Gmail。**修正**：拒絕聯絡或疑似停業的名單不顯示產生草稿、跟進、Gmail 按鈕，函式層也擋。
+- 同批修正 P2：評分摘要與表單摘要列出全部已勾選訊號（原本只列 5 項）；「標記未成交」不再自動寫入沒人填的原因。
+
+修正後本機：`npm test` 12 檔 179 項、build 0；viewport 已登入／未登入 exit 0；互動檢查 24 項全 PASS。
+
+**尚未處理的 P2（記錄，下一輪）**：Audit Log 每打一字記一筆、報價欄位打字就改階段；「自動化工作佇列」實為人工；Day 7 跟進文案不看產業、主旨用 Re:；預約連結預設首頁；成交金額可為 0；登出畫面未告知其他 session 未撤銷；同秒登出再登入會被拒；`DATABASE_URL` 格式錯時撤銷檢查略過；大寫 `/API/x` 回 HTML；未登入時 Google start 列出缺少的環境變數名稱。
 
 ## 下一步
 
-- 獨立裁判以新 SHA 重測（進行中）。
+- 獨立裁判以修正後的 SHA 重測 P0-1、P1-2。
 - 「找客戶」需求草案交 Michael 與總經理審（規格目前沒有任何模組負責找新客戶）。
 - 總經理：在 Preview 驗收第 7、8 段（Google 登入後取得 session，或用 `MOLTI_SESSION_COOKIE` 執行 `scripts/accept/viewport.mjs`），並判定 V2-M0 整卡。
 - 總經理：複核「第 5 段實測」M0-d、M0-k 證據。
