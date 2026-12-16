@@ -5,6 +5,7 @@ import { AuthScreen, useAuth } from './auth';
 import { AppShell } from './layout';
 import { AnalyzeUrl, CreateVideo, type AgentRun } from './legacy/workspace';
 import { AgentPage, FilmoraPage, HomePage, KpiPage, NotFoundPage, OrgPage, VidgoPage, WarRoomPage } from './pages/pages';
+import { LeadsPage } from './pages/leads';
 import { navigate, useLocation } from './router';
 import { matchRoute, resolveLegacyUrl, type RouteMatch } from './routes';
 import { loadAgentRuns, migratePreV2Storage, saveAgentRuns, workspaceSessionFor } from './storage';
@@ -14,6 +15,7 @@ const TITLES: Record<RouteMatch['name'], string> = {
   home: 'Command Center',
   kpi: 'KPI',
   'war-room': 'Sales War Room',
+  leads: '找潛在客戶',
   'video-analysis': 'ANALYZE URL',
   'video-factory': 'SCRIPT / 15S VIDEO',
   filmora: 'Filmora',
@@ -40,6 +42,7 @@ function SignedInApp({ email, pathname }: { email: string; pathname: string }) {
     case 'home': page = <HomePage />; break;
     case 'kpi': page = <KpiPage />; break;
     case 'war-room': page = <WarRoomPage session={session} />; break;
+    case 'leads': page = <LeadsPage />; break;
     case 'video-analysis':
       page = <AnalyzeUrl onBack={() => navigate('/')} onGenerate={(prompt) => { setPendingPrompt(prompt); navigate('/video-factory'); }} />;
       break;

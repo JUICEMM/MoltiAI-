@@ -55,3 +55,8 @@ Thumbs.db
 token.txt
 gitleaks*.json
 *service-account*.json
+
+# Local lead snapshots contain customer contact data: never commit
+*snapshot*.json
+leads_*.csv
+leads_*.html

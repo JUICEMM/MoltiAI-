@@ -7,6 +7,7 @@ export type RouteMatch =
   | { name: 'home' }
   | { name: 'kpi' }
   | { name: 'war-room' }
+  | { name: 'leads' }
   | { name: 'video-analysis' }
   | { name: 'video-factory' }
   | { name: 'filmora' }
@@ -20,6 +21,7 @@ export const NAV_ITEMS = [
   { path: '/', label: 'Command Center' },
   { path: '/kpi', label: 'KPI' },
   { path: '/war-room', label: 'Sales War Room' },
+  { path: '/leads', label: '找潛在客戶' },
   { path: '/video-analysis', label: 'ANALYZE URL' },
   { path: '/video-factory', label: 'SCRIPT / 15S VIDEO' },
   { path: '/filmora', label: 'Filmora' },
@@ -31,6 +33,7 @@ const STATIC_ROUTES: Record<string, RouteMatch> = {
   '/': { name: 'home' },
   '/kpi': { name: 'kpi' },
   '/war-room': { name: 'war-room' },
+  '/leads': { name: 'leads' },
   '/video-analysis': { name: 'video-analysis' },
   '/video-factory': { name: 'video-factory' },
   '/filmora': { name: 'filmora' },
