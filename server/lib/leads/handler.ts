@@ -11,11 +11,14 @@ export interface LeadsDeps {
   fetch?: FetchLike;
   now?: Date;
   read?: (env: Env) => Promise<RawLeadData | { missing: string[] }>;
+  /** 這次請求的 Vercel OIDC 權杖（x-vercel-oidc-token 標頭）；沒有時改用 VERCEL_OIDC_TOKEN 環境變數。 */
+  oidcToken?: string | null;
 }
 
 async function defaultRead(env: Env, deps: LeadsDeps): Promise<RawLeadData | { missing: string[] }> {
   const source = resolveLeadSource(env);
   if (source.mode === 'sheets') return readFromSheets(source, deps);
+  if (source.mode === 'sheets-wif') return readFromSheets(source, { ...deps, oidcToken: deps.oidcToken || env.VERCEL_OIDC_TOKEN || null });
   if (source.mode === 'snapshot') return readFromSnapshot(source.file);
   return { missing: source.missing };
 }

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SESSION_COOKIE } from '../../server/lib/auth/config';
 import { createSessionToken } from '../../server/lib/auth/session';
 import { handleLeads } from '../../server/lib/leads/handler';
-import { assertReadOnlyRequest, readFromSheets, resetLeadSourceCache, resolveLeadSource, SHEETS_READONLY_SCOPES } from '../../server/lib/leads/source';
+import { assertReadOnlyRequest, generateAccessTokenUrl, readFromSheets, resetLeadSourceCache, resolveLeadSource, SHEETS_READONLY_SCOPES, STS_URL } from '../../server/lib/leads/source';
 import authMiddleware from '../../server/middleware/00.auth';
 import leadsRoute from '../../server/api/v2/leads.get';
 
@@ -148,5 +148,104 @@ describe('Google 試算表讀取只用唯讀權限', () => {
     expect(data.leads).toEqual(TABLE);
     expect(data.leadsUpdatedAt).toBe('2026-12-16T05:01:00.000Z');
     expect(calls.filter((c) => !c.startsWith('GET '))).toEqual(['POST /token']);
+  });
+});
+
+describe('無金鑰模式（Vercel OIDC → Google Workload Identity Federation）', () => {
+  afterEach(() => resetLeadSourceCache());
+
+  const SA = 'reader-test@demo-project-123.iam.gserviceaccount.com';
+  const PROVIDER = '//iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/vercel/providers/vercel';
+  const ENV = { LEADS_SPREADSHEET_ID: 'leadsId', CRM_SPREADSHEET_ID: 'crmId', LEADS_SHEETS_SA_EMAIL: SA, LEADS_GCP_WIF_PROVIDER: PROVIDER };
+
+  function fakeGoogle() {
+    const calls: { method: string; url: string; auth: string | null; body: string }[] = [];
+    const fake = async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      calls.push({ method, url, auth: new Headers(init?.headers).get('authorization'), body: typeof init?.body === 'string' ? init.body : '' });
+      if (url === STS_URL) return Response.json({ access_token: 'federated-token', token_type: 'Bearer', expires_in: 3600 });
+      if (url.startsWith('https://iamcredentials')) return Response.json({ accessToken: 'sa-readonly-token', expireTime: '2026-12-16T09:00:00Z' });
+      if (url.includes('/drive/v3/')) return Response.json({ modifiedTime: '2026-12-16T05:01:00.000Z' });
+      if (url.includes('leadsId')) return Response.json({ valueRanges: [{ values: TABLE }] });
+      return Response.json({ valueRanges: [{ values: [['公司名稱', '階段'], ['甲測試局', '成交']] }, { values: [] }] });
+    };
+    return { calls, fake };
+  }
+
+  it('沒有金鑰、有提供者設定時選無金鑰模式；有金鑰時仍用金鑰模式', () => {
+    expect(resolveLeadSource(ENV).mode).toBe('sheets-wif');
+    expect(resolveLeadSource({ ...ENV, LEADS_SHEETS_SA_PRIVATE_KEY: 'pem' }).mode).toBe('sheets');
+  });
+
+  it('提供者或服務帳戶格式不符時不啟用，只回變數名稱', () => {
+    const bad = resolveLeadSource({ ...ENV, LEADS_GCP_WIF_PROVIDER: 'https://evil.example/x' });
+    expect(bad.mode).toBe('not-configured');
+    if (bad.mode === 'not-configured') expect(bad.missing.join()).toContain('LEADS_GCP_WIF_PROVIDER');
+    expect(resolveLeadSource({ ...ENV, LEADS_SHEETS_SA_EMAIL: 'someone@gmail.com' }).mode).toBe('not-configured');
+  });
+
+  it('只發出 STS 交換、generateAccessToken 與 GET；最後的權杖只有 readonly scope', async () => {
+    const source = resolveLeadSource(ENV);
+    if (source.mode !== 'sheets-wif') throw new Error('expected wif');
+    const { calls, fake } = fakeGoogle();
+    const data = await readFromSheets(source, { fetch: fake, oidcToken: 'vercel-oidc-jwt', now: new Date('2026-12-16T07:00:00Z') });
+    expect(data.leads).toEqual(TABLE);
+    const posts = calls.filter((c) => c.method !== 'GET');
+    expect(posts.map((c) => c.url)).toEqual([STS_URL, generateAccessTokenUrl(SA)]);
+    const sts = new URLSearchParams(posts[0].body);
+    expect(sts.get('grant_type')).toBe('urn:ietf:params:oauth:grant-type:token-exchange');
+    expect(sts.get('audience')).toBe(PROVIDER);
+    expect(sts.get('subject_token_type')).toBe('urn:ietf:params:oauth:token-type:jwt');
+    expect(sts.get('subject_token')).toBe('vercel-oidc-jwt');
+    expect(posts[1].auth).toBe('Bearer federated-token');
+    expect(JSON.parse(posts[1].body).scope).toEqual([...SHEETS_READONLY_SCOPES]);
+    // 聯合權杖只送去 IAM Credentials；讀表一律用服務帳戶的唯讀權杖。
+    for (const c of calls.filter((x) => x.method === 'GET')) expect(c.auth).toBe('Bearer sa-readonly-token');
+    // 權杖未過期時不再交換。
+    await readFromSheets(source, { fetch: fake, oidcToken: 'vercel-oidc-jwt', now: new Date('2026-12-16T07:30:00Z') });
+    expect(calls.filter((c) => c.method !== 'GET')).toHaveLength(2);
+  });
+
+  it('沒有 OIDC 權杖時讀取失敗，不發任何請求', async () => {
+    const source = resolveLeadSource(ENV);
+    if (source.mode !== 'sheets-wif') throw new Error('expected wif');
+    const { calls, fake } = fakeGoogle();
+    await expect(readFromSheets(source, { fetch: fake, oidcToken: null })).rejects.toThrow(/OIDC/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('handler 從請求標頭取 OIDC 權杖，沒有標頭時用 VERCEL_OIDC_TOKEN', async () => {
+    const { calls, fake } = fakeGoogle();
+    const res = await handleLeads('GET', USER, { ...ENV, VERCEL_ENV: 'preview', VERCEL_OIDC_TOKEN: 'env-oidc' }, { fetch: fake });
+    expect(res.status).toBe(200);
+    expect(new URLSearchParams(calls[0].body).get('subject_token')).toBe('env-oidc');
+    resetLeadSourceCache();
+    const second = fakeGoogle();
+    await handleLeads('GET', USER, { ...ENV, VERCEL_OIDC_TOKEN: 'env-oidc' }, { fetch: second.fake, oidcToken: 'header-oidc' });
+    expect(new URLSearchParams(second.calls[0].body).get('subject_token')).toBe('header-oidc');
+  });
+
+  it('沒有 OIDC 權杖時 handler 回 502，不外洩細節', async () => {
+    const { fake } = fakeGoogle();
+    const res = await handleLeads('GET', USER, { ...ENV, VERCEL_ENV: 'preview' }, { fetch: fake });
+    expect(res.status).toBe(502);
+    expect(await res.text()).not.toContain('OIDC');
+  });
+
+  it('守門只放行確切的 STS 與 generateAccessToken 網址', () => {
+    expect(() => assertReadOnlyRequest(STS_URL, 'POST')).not.toThrow();
+    expect(() => assertReadOnlyRequest(generateAccessTokenUrl(SA), 'POST')).not.toThrow();
+    for (const [method, url] of [
+      ['GET', STS_URL],
+      ['POST', `${STS_URL}?x=1`],
+      ['POST', 'https://sts.googleapis.com/v1beta/token'],
+      ['GET', generateAccessTokenUrl(SA)],
+      ['POST', `${generateAccessTokenUrl(SA)}?alt=json`],
+      ['POST', `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${SA}:signJwt`],
+      ['POST', `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${SA}:signBlob`],
+      ['POST', 'https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/x@gmail.com:generateAccessToken'],
+      ['POST', `https://iam.googleapis.com/v1/projects/-/serviceAccounts/${SA}/keys`],
+      ['POST', `https://evil.example/v1/projects/-/serviceAccounts/${SA}:generateAccessToken`],
+    ] as const) expect(() => assertReadOnlyRequest(url, method)).toThrow(/blocked/);
   });
 });
