@@ -1,11 +1,12 @@
 // App shell: fixed sidebar on desktop, top bar + slide-in menu on phones.
 import { useEffect, useState, type ReactNode } from 'react';
-import { BarChart3, Clapperboard, FileVideo, LayoutDashboard, LogOut, Menu, Network, Search, Sparkles, Target, UserSearch, X } from 'lucide-react';
+import { BarChart3, Clapperboard, FileVideo, LayoutDashboard, LogOut, Menu, Network, Search, Sparkles, SquareKanban, Target, UserSearch, X } from 'lucide-react';
 import { signOut } from './auth';
 import { Link } from './router';
 import { NAV_ITEMS } from './routes';
 
 const NAV_ICONS: Record<string, ReactNode> = {
+  '/board': <SquareKanban size={18} />,
   '/': <LayoutDashboard size={18} />,
   '/kpi': <BarChart3 size={18} />,
   '/war-room': <Target size={18} />,

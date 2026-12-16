@@ -15,7 +15,7 @@ export interface LeadsDeps {
   oidcToken?: string | null;
 }
 
-async function defaultRead(env: Env, deps: LeadsDeps): Promise<RawLeadData | { missing: string[] }> {
+export async function defaultRead(env: Env, deps: LeadsDeps): Promise<RawLeadData | { missing: string[] }> {
   const source = resolveLeadSource(env);
   if (source.mode === 'sheets') return readFromSheets(source, deps);
   if (source.mode === 'sheets-wif') return readFromSheets(source, { ...deps, oidcToken: deps.oidcToken || env.VERCEL_OIDC_TOKEN || null });
@@ -46,4 +46,17 @@ export async function handleLeads(method: string, principal: Principal | null | 
     crm: raw.crm ? summarizeCrm(raw.crm) : null,
   };
   return jsonResponse(200, { ok: true, data: payload });
+}
+
+/** 給開發信流程用：重新讀一次名單（伺服器端，不信任前端送來的客戶資料）。讀不到回錯誤訊息。 */
+export async function loadLeadList(env: Env, deps: LeadsDeps = {}): Promise<{ ok: true; leads: ReturnType<typeof buildLeads> } | { ok: false; status: number; code: string; message: string }> {
+  let raw: RawLeadData | { missing: string[] };
+  try {
+    raw = await (deps.read ? deps.read(env) : defaultRead(env, deps));
+  } catch {
+    return { ok: false, status: 502, code: 'leads_source_error', message: '讀取潛在客戶資料失敗，請稍後再試。' };
+  }
+  if ('missing' in raw) return { ok: false, status: 503, code: 'leads_source_not_configured', message: '線上版還沒接上潛在客戶試算表，缺少：' + raw.missing.join(', ') + '。' };
+  if (tableToRecords(raw.leads, ['單位']).length === 0) return { ok: false, status: 502, code: 'leads_source_error', message: '讀到的潛在客戶清單沒有資料。' };
+  return { ok: true, leads: buildLeads(raw.leads, raw.crm, raw.pool) };
 }

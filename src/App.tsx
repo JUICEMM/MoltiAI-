@@ -6,6 +6,7 @@ import { AppShell } from './layout';
 import { AnalyzeUrl, CreateVideo, type AgentRun } from './legacy/workspace';
 import { AgentPage, FilmoraPage, HomePage, KpiPage, NotFoundPage, OrgPage, VidgoPage, WarRoomPage } from './pages/pages';
 import { LeadsPage } from './pages/leads';
+import { BoardPage } from './pages/board';
 import { navigate, useLocation } from './router';
 import { matchRoute, resolveLegacyUrl, type RouteMatch } from './routes';
 import { loadAgentRuns, migratePreV2Storage, saveAgentRuns, workspaceSessionFor } from './storage';
@@ -13,6 +14,7 @@ import './theme.css';
 
 const TITLES: Record<RouteMatch['name'], string> = {
   home: 'Command Center',
+  board: '整合看板',
   kpi: 'KPI',
   'war-room': 'Sales War Room',
   leads: '找潛在客戶',
@@ -40,6 +42,7 @@ function SignedInApp({ email, pathname }: { email: string; pathname: string }) {
   let page;
   switch (route.name) {
     case 'home': page = <HomePage />; break;
+    case 'board': page = <BoardPage />; break;
     case 'kpi': page = <KpiPage />; break;
     case 'war-room': page = <WarRoomPage session={session} />; break;
     case 'leads': page = <LeadsPage />; break;

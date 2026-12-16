@@ -199,3 +199,71 @@ input, textarea, select { color-scheme: dark; background-color: #0b1019; color: 
   .leadFields dt { margin-top: 6px; }
 }
 
+
+/* ---------- 整合工作看板 /board ---------- */
+.boardSummary { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 0 0 16px; }
+.boardSummary div { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; display: grid; gap: 2px; }
+.boardSummary strong { font-size: 22px; }
+.boardSummary span { color: var(--text-muted); font-size: 13px; }
+.boardSummary .warn strong { color: var(--warning); }
+.boardColumns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.boardColumn { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; display: grid; gap: 10px; min-width: 0; }
+.boardColumn h2 { margin: 0; font-size: 15px; display: flex; justify-content: space-between; align-items: center; }
+.boardColumn h2 span { background: var(--surface-3); color: var(--text-muted); border-radius: 999px; padding: 2px 9px; font-size: 12px; }
+.boardCard { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: grid; gap: 8px; }
+.boardCard.blocked { border-color: var(--warning); }
+.boardCard h3 { margin: 0; font-size: 15px; line-height: 1.4; }
+.boardCard p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text-muted); overflow-wrap: anywhere; }
+.boardCard .boardStatus { color: var(--text); }
+.boardBlocked { display: flex; gap: 6px; align-items: flex-start; color: var(--warning) !important; font-weight: 700; }
+.boardBlocked svg { flex: none; margin-top: 4px; }
+.boardLinks { display: flex; flex-wrap: wrap; gap: 8px; }
+.boardLink { display: inline-flex; align-items: center; gap: 4px; min-height: var(--tap); padding: 0 12px; border-radius: 10px; background: var(--surface-3); border: 1px solid var(--border); color: var(--accent-text); text-decoration: none; font-size: 13px; font-weight: 700; }
+.boardNote { font-size: 12px !important; color: var(--text-faint) !important; }
+@media (max-width: 1100px) { .boardColumns { grid-template-columns: repeat(2, minmax(0, 1fr)); } .boardSummary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .boardColumns { grid-template-columns: minmax(0, 1fr); } }
+.boardEmpty { margin: 0; color: var(--text-faint); font-size: 13px; }
+
+/* ---------- 看板：聯絡 AI、產品開發信 ---------- */
+.aiContact, .outreach { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; margin: 0 0 16px; display: grid; gap: 10px; }
+.aiContact h2, .outreach h2 { margin: 0; font-size: 16px; }
+.aiContact p, .outreach p { margin: 0; font-size: 13px; line-height: 1.6; }
+.aiTaskLabel { display: grid; gap: 4px; font-size: 13px; color: var(--text-muted); }
+.aiTaskLabel textarea, .outSelect select, .outDialogBox input { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 10px; font: inherit; min-height: var(--tap); width: 100%; box-sizing: border-box; }
+.aiButtons { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.aiButton { text-align: left; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 10px; display: grid; gap: 4px; cursor: pointer; min-height: var(--tap); font: inherit; }
+.aiButton:hover { border-color: var(--accent-text); }
+.aiButton strong { display: flex; gap: 4px; align-items: center; font-size: 14px; }
+.aiButton span { font-size: 12px; color: var(--text-muted); }
+.aiButton em { font-style: normal; font-size: 12px; color: var(--success); display: flex; gap: 4px; align-items: center; }
+.outControls { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.outSelect { display: grid; gap: 4px; font-size: 13px; color: var(--text-muted); min-width: 220px; }
+.outControls .primary { background: var(--accent); color: #fff; border: 0; }
+.outControls button:disabled, .outDialogActions button:disabled { opacity: .45; cursor: not-allowed; }
+.dangerButton { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--tap); padding: 0 16px; border-radius: 10px; font-weight: 700; cursor: pointer; background: #9b2335; color: #fff; border: 0; }
+.outGmail { font-size: 13px; color: var(--success); align-self: center; }
+.outMessage { color: var(--success); font-weight: 700; }
+.outError { color: var(--danger); font-size: 13px; }
+.outList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
+.outLead { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: grid; gap: 8px; min-width: 0; }
+.outLead.ok { border-color: var(--success); }
+.outLead header { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
+.outLead h4 { margin: 0; font-size: 15px; }
+.outTag { font-size: 12px; border-radius: 999px; padding: 2px 9px; background: var(--surface-3); }
+.outTag.ok { color: var(--success); }
+.outTag.held { color: var(--warning); }
+.outLead dl { margin: 0; display: grid; align-content: start; grid-template-columns: 110px minmax(0, 1fr); gap: 4px 8px; font-size: 13px; }
+.outLead dt { color: var(--text-faint); }
+.outLead dd { margin: 0; overflow-wrap: anywhere; }
+.outLead a { color: var(--accent-text); }
+.outBody { white-space: pre-wrap; font-size: 12px; line-height: 1.6; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin: 6px 0 0; overflow-wrap: anywhere; }
+.outSubject { font-weight: 700; margin-top: 6px !important; }
+.outDialog { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: grid; place-items: center; z-index: 50; padding: 16px; }
+.outDialogBox { background: var(--surface); border: 1px solid var(--danger); border-radius: var(--radius); padding: 18px; max-width: 560px; width: 100%; display: grid; gap: 10px; max-height: 90vh; overflow: auto; }
+.outDialogBox h3 { margin: 0; }
+.outDialogBox label { display: grid; gap: 6px; font-size: 14px; }
+.outRecipients { margin: 0; padding-left: 18px; font-size: 13px; max-height: 180px; overflow: auto; }
+.outDialogActions { display: flex; gap: 10px; justify-content: flex-end; }
+@media (max-width: 1100px) { .aiButtons { grid-template-columns: repeat(3, minmax(0, 1fr)); } .outList { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { .aiButtons { grid-template-columns: repeat(2, minmax(0, 1fr)); } .outLead dl { grid-template-columns: minmax(0, 1fr); } .outControls > * { width: 100%; } }
+

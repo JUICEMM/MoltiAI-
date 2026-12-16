@@ -5,6 +5,7 @@ export type AgentId = (typeof AGENT_IDS)[number];
 
 export type RouteMatch =
   | { name: 'home' }
+  | { name: 'board' }
   | { name: 'kpi' }
   | { name: 'war-room' }
   | { name: 'leads' }
@@ -18,6 +19,7 @@ export type RouteMatch =
 
 /** Sidebar order fixed by CLAUDE_HANDOFF section 6. */
 export const NAV_ITEMS = [
+  { path: '/board', label: '整合看板' },
   { path: '/', label: 'Command Center' },
   { path: '/kpi', label: 'KPI' },
   { path: '/war-room', label: 'Sales War Room' },
@@ -31,6 +33,7 @@ export const NAV_ITEMS = [
 
 const STATIC_ROUTES: Record<string, RouteMatch> = {
   '/': { name: 'home' },
+  '/board': { name: 'board' },
   '/kpi': { name: 'kpi' },
   '/war-room': { name: 'war-room' },
   '/leads': { name: 'leads' },
