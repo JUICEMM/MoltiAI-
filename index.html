@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>MoltiAI AI Agents 平台示範｜瞬影科技</title>
+<meta name="description" content="瞬影科技 MoltiAI 的 AI Agents 平台互動示範。頁面內容全部是示範資料。">
+<link rel="icon" href="logo.png">
+<style>
+:root{
+  --bg:#f6f7f9; --surface:#ffffff; --text:#14161a; --muted:#4a515c; --line:#d5d9e0; --line-strong:#8a919c;
+  --accent:#12128f; --accent-ink:#ffffff; --accent-soft:#eceefb;
+  --ok:#1b6b3a; --ok-bg:#e6f4ea; --warn:#8a5a00; --warn-bg:#fff4dc;
+  --font:"Noto Sans TC","PingFang TC","Microsoft JhengHei","Heiti TC",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);font-size:16px;line-height:1.8}
+a{color:var(--accent)}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1200px;margin:0 auto;padding:0 24px}
+header.top{background:var(--surface);border-bottom:1px solid var(--line)}
+header.top .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:72px}
+.brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--text);font-weight:700}
+.brand img{width:40px;height:44px;object-fit:contain}
+.notice{background:var(--warn-bg);color:var(--warn);border-bottom:1px solid #f0d9a8;font-size:14px}
+.notice .wrap{padding-top:8px;padding-bottom:8px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 20px;border-radius:8px;font:inherit;font-weight:500;text-decoration:none;cursor:pointer;border:1px solid var(--accent);transition:background-color .15s,color .15s}
+.btn-primary{background:var(--accent);color:var(--accent-ink)}
+.btn-primary:hover{background:#0b0b66}
+.btn-primary:active{background:#07074a}
+.btn-ghost{background:var(--surface);color:var(--accent)}
+.btn-ghost:hover{background:var(--accent-soft)}
+.btn[disabled]{opacity:.55;cursor:not-allowed}
+.hero{padding:64px 0 40px}
+.hero-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:48px;align-items:start}
+h1{font-size:44px;line-height:1.35;margin:0 0 16px;text-wrap:balance}
+h2{font-size:30px;line-height:1.35;margin:0 0 16px}
+h3{font-size:20px;line-height:1.4;margin:0 0 8px}
+.lead{font-size:18px;color:var(--muted);max-width:36em;margin:0 0 24px}
+.actions{display:flex;flex-wrap:wrap;gap:12px}
+.points{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.points li{padding:16px 20px;border-top:1px solid var(--line)}
+.points li:first-child{border-top:0}
+.points b{display:block}
+.points span{color:var(--muted);font-size:15px}
+section{padding:48px 0}
+.demo{display:grid;grid-template-columns:240px 1fr 320px;gap:16px;align-items:start}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.panel-h{padding:12px 16px;border-bottom:1px solid var(--line);font-weight:700;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.tag{display:inline-block;font-size:12px;line-height:1.6;padding:0 8px;border-radius:999px;background:var(--warn-bg);color:var(--warn);font-weight:500;white-space:nowrap}
+.agents{list-style:none;margin:0;padding:8px}
+.agents button{width:100%;text-align:left;min-height:44px;padding:8px 12px;margin:0 0 4px;border:1px solid transparent;border-radius:8px;background:none;font:inherit;color:var(--text);cursor:pointer;transition:background-color .15s}
+.agents button:hover{background:var(--bg)}
+.agents button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);font-weight:700}
+.agents small{display:block;color:var(--muted);font-weight:400;font-size:14px;line-height:1.5}
+.chat{display:flex;flex-direction:column;min-height:460px}
+.msgs{flex:1;padding:16px;display:flex;flex-direction:column;gap:12px;overflow:auto;max-height:520px}
+.msg{max-width:85%;padding:8px 12px;border-radius:8px;white-space:pre-wrap}
+.msg.user{align-self:flex-end;background:var(--accent);color:var(--accent-ink)}
+.msg.bot{align-self:flex-start;background:var(--bg);border:1px solid var(--line)}
+.msg .who{display:block;font-size:12px;opacity:.85}
+.empty{color:var(--muted);text-align:center;margin:auto;padding:24px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px;border-top:1px solid var(--line)}
+.chips button{min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid var(--line-strong);background:var(--surface);font:inherit;font-size:15px;cursor:pointer;transition:background-color .15s,border-color .15s}
+.chips button:hover{border-color:var(--accent);background:var(--accent-soft)}
+.chips button[disabled]{opacity:.55;cursor:not-allowed}
+.steps{list-style:none;margin:0;padding:12px 16px;counter-reset:s}
+.steps li{position:relative;padding:8px 0 8px 32px;border-top:1px solid var(--line);font-size:15px;line-height:1.6;color:var(--muted)}
+.steps li:first-child{border-top:0}
+.steps li::before{counter-increment:s;content:counter(s);position:absolute;left:0;top:8px;width:24px;height:24px;border-radius:999px;border:1px solid var(--line);text-align:center;font-size:12px;line-height:22px;background:var(--surface)}
+.steps li.done{color:var(--text)}
+.steps li.done::before{content:"✓";background:var(--ok-bg);color:var(--ok);border-color:var(--ok)}
+.steps .st{display:block;font-size:12px}
+.steps li.done .st{color:var(--ok)}
+.steps li.wait{color:var(--text)}
+.steps li.wait::before{content:"!";background:var(--warn-bg);color:var(--warn);border-color:var(--warn)}
+.steps li.wait .st{color:var(--warn)}
+.review{margin:0 16px 16px;padding:12px;border:1px dashed var(--line);border-radius:8px;font-size:14px;line-height:1.6;color:var(--muted)}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px}
+.card p{margin:0;color:var(--muted)}
+table{width:100%;border-collapse:collapse;background:var(--surface);font-size:15px}
+th,td{padding:12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:var(--bg);font-weight:700}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
+.cta{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:32px;display:flex;justify-content:space-between;align-items:center;gap:24px;flex-wrap:wrap}
+.cta p{margin:0;color:var(--muted)}
+footer{background:var(--surface);border-top:1px solid var(--line);margin-top:48px;padding:32px 0;font-size:14px;color:var(--muted)}
+footer .wrap{display:flex;gap:24px;align-items:center;flex-wrap:wrap}
+footer img{width:64px;height:71px;object-fit:contain}
+footer p{margin:0;line-height:1.8}
+.num{font-variant-numeric:tabular-nums}
+@media (max-width:1023px){.demo{grid-template-columns:1fr}.hero-grid{grid-template-columns:1fr;gap:32px}.agents{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:4px}}
+@media (max-width:767px){.wrap{padding:0 16px}h1{font-size:30px}h2{font-size:24px}.hero{padding:40px 0 24px}section{padding:40px 0}.grid3{grid-template-columns:1fr}.cta{padding:24px}.msg{max-width:100%}header.top .btn{padding:8px 12px;font-size:15px;white-space:nowrap}.brand span{font-size:15px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="https://www.moltiai.com" aria-label="MoltiAI 官網"><img src="logo.png" alt="MoltiAI 標誌" width="40" height="44"><span>瞬影科技 MoltiAI</span></a>
+    <a class="btn btn-primary" href="mailto:service@moltiai.com?subject=%E9%A0%90%E7%B4%84%20AI%20Agents%20%E5%B9%B3%E5%8F%B0%E7%B7%9A%E4%B8%8A%20Demo">預約線上 Demo</a>
+  </div>
+</header>
+<div class="notice" role="note"><div class="wrap">本頁是互動示範，公司名稱、人名、訂單與數字全部是虛構的示範資料，不是真實客戶，也不會連到任何真實系統。</div></div>
+
+<main>
+  <div class="wrap hero">
+    <div class="hero-grid">
+      <div>
+        <h1>為你的公司打造專屬的 AI Agents 平台</h1>
+        <p class="lead">把客服、業務開發、文件處理交給不同的 AI 助理，各自連接公司的知識庫和流程。重要的動作，例如寄信、報價、改資料，一律先交給真人審核才執行。</p>
+        <div class="actions">
+          <a class="btn btn-primary" href="#demo">開始試用示範</a>
+          <a class="btn btn-ghost" href="mailto:service@moltiai.com?subject=%E9%A0%90%E7%B4%84%20AI%20Agents%20%E5%B9%B3%E5%8F%B0%E7%B7%9A%E4%B8%8A%20Demo">預約線上 Demo</a>
+        </div>
+      </div>
+      <ul class="points" aria-label="平台重點">
+        <li><b>多個 AI 助理，一個平台管理</b><span>依部門分工，每個助理只拿到它需要的資料和權限。</span></li>
+        <li><b>串接你現有的工具</b><span>可依需求評估串接 LINE、Email、Google 試算表或內部系統。</span></li>
+        <li><b>真人審核關卡</b><span>對外寄送、報價或寫入資料前，都會停下來等你按核准。</span></li>
+        <li><b>每一步都有紀錄</b><span>助理查了什麼、做了什麼，都看得到，方便稽核與改進。</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <section id="demo" aria-labelledby="demo-h">
+    <div class="wrap">
+      <h2 id="demo-h">互動示範：選一個 AI 助理，點下方的問題</h2>
+      <p class="lead">右邊會顯示助理在背後執行的步驟。以下全部是示範資料。</p>
+      <div class="demo">
+        <div class="panel">
+          <div class="panel-h">AI 助理</div>
+          <ul class="agents" id="agents"></ul>
+        </div>
+        <div class="panel chat">
+          <div class="panel-h"><span id="chat-title">對話</span><span class="tag">示範資料</span></div>
+          <div class="msgs" id="msgs" aria-live="polite"></div>
+          <div class="chips" id="chips" aria-label="示範問題"><noscript>互動示範需要開啟 JavaScript。你也可以直接來信 <a href="mailto:service@moltiai.com">service@moltiai.com</a> 預約線上 Demo。</noscript></div>
+        </div>
+        <div class="panel">
+          <div class="panel-h">執行步驟<span class="tag">示範</span></div>
+          <ol class="steps" id="steps"></ol>
+          <div class="review" id="review">尚未執行。點選對話下方的問題開始。</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="how-h">
+    <div class="wrap">
+      <h2 id="how-h">導入流程</h2>
+      <div class="grid3">
+        <div class="card"><h3>1. 需求訪談</h3><p>確認要交給 AI 的工作、會用到的資料，以及哪些動作必須真人核准。</p></div>
+        <div class="card"><h3>2. 建立助理與知識庫</h3><p>整理產品資料、常見問題和流程，設定每個助理的權限，先在測試環境試跑。</p></div>
+        <div class="card"><h3>3. 上線與調整</h3><p>依實際對話紀錄修正回答和流程，持續加入新的助理或串接。</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="cmp-h">
+    <div class="wrap">
+      <h2 id="cmp-h">示範中的三個助理</h2>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th scope="col">助理</th><th scope="col">會做的事</th><th scope="col">需要真人核准的動作</th></tr></thead>
+          <tbody>
+            <tr><td>客服助理</td><td>回答產品與授權問題、查詢示範訂單狀態</td><td>退款、修改訂單</td></tr>
+            <tr><td>業務開發助理</td><td>整理詢價內容、建議適合的方案、草擬回覆</td><td>寄出報價或任何對外信件</td></tr>
+            <tr><td>文件助理</td><td>摘要合約與會議紀錄、列出待辦</td><td>把結果寫回公司系統</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="cta-h">
+    <div class="wrap">
+      <div class="cta">
+        <div><h2 id="cta-h">想看用你公司流程做的版本？</h2><p>來信或來電預約線上 Demo，我們依你的工作情境示範。</p></div>
+        <a class="btn btn-primary" href="mailto:service@moltiai.com?subject=%E9%A0%90%E7%B4%84%20AI%20Agents%20%E5%B9%B3%E5%8F%B0%E7%B7%9A%E4%B8%8A%20Demo">預約線上 Demo</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <img src="logo.png" alt="MoltiAI 標誌" width="64" height="71">
+    <div>
+      <p><b>瞬影科技股份有限公司</b></p>
+      <p><a href="https://www.moltiai.com">www.moltiai.com</a>　電話 <a class="num" href="tel:+886226342616">02-2634-2616</a>　Email <a href="mailto:service@moltiai.com">service@moltiai.com</a></p>
+      <p>本頁所有公司、人物、訂單與數字皆為示範資料。</p>
+    </div>
+  </div>
+</footer>
+
+<script>
+var AGENTS=[
+ {id:"cs",name:"客服助理",desc:"回答產品問題、查訂單",
+  qs:[
+   {q:"我們買的授權到期日是什麼時候？",
+    a:"查到「示範客戶 A 公司」的訂單 DEMO-0001：PDF 編輯軟體 10 套年約，到期日為 2027-03-31。需要我幫您建立續約提醒嗎？",
+    steps:["辨識問題：授權到期查詢","比對來電者身分（示範帳號）","查詢示範訂單資料表","產生回覆並附上訂單編號"],review:"只讀取資料，不需要真人核准。"},
+   {q:"我想申請退款",
+    a:"已記下您的退款申請與原因，並轉給負責同仁審核。審核完成後會再通知您。",
+    steps:["辨識問題：退款申請","查詢示範訂單與退款規則","建立退款工單（草稿）","暫停：等待真人核准"],review:"退款屬於需要核准的動作。工單停在「待核准」，真人按核准後才會執行。"}
+  ]},
+ {id:"sales",name:"業務開發助理",desc:"整理詢價、草擬報價回覆",
+  qs:[
+   {q:"示範客戶 B 公司詢問 30 人的文件協作方案",
+    a:"整理如下：\n・需求：30 人、線上共同編輯、需要地端部署\n・建議：企業文件協作方案（地端版）\n・下一步：已草擬回覆信，內含方案說明與預約 Demo 連結。\n草稿已放進審核區，尚未寄出。",
+    steps:["讀取詢價內容（示範信件）","擷取人數、需求、部署方式","比對產品知識庫，挑選方案","草擬回覆信","暫停：等待真人核准才寄出"],review:"對外寄信需要核准。草稿停在審核區，由業務確認內容後才寄出。"},
+   {q:"這週有哪些詢價還沒回？",
+    a:"本週有 3 筆示範詢價尚未回覆：\n1. 示範客戶 C 公司：密碼管理，50 人\n2. 示範客戶 D 公司：影片剪輯軟體教育版\n3. 示範客戶 E 公司：AI 線上課程團體購買\n要我依序草擬回覆嗎？",
+    steps:["查詢示範詢價清單","篩選未回覆項目","依收件時間排序","產生摘要"],review:"只讀取資料，不需要真人核准。"}
+  ]},
+ {id:"doc",name:"文件助理",desc:"摘要文件、列出待辦",
+  qs:[
+   {q:"幫我摘要這份會議紀錄",
+    a:"會議重點：\n・決議：下個月試行 AI 客服助理\n・待辦：王經理（示範人物）整理常見問題，下週五前完成\n・風險：退款流程需要真人審核關卡",
+    steps:["讀取示範會議紀錄","擷取決議、待辦、負責人與期限","產生摘要"],review:"只讀取文件，不需要真人核准。"},
+   {q:"把待辦寫進專案追蹤表",
+    a:"已準備新增 1 筆待辦到專案追蹤表，內容為「整理常見問題，負責人：王經理，期限：下週五」。等您核准後寫入。",
+    steps:["整理待辦欄位","比對追蹤表是否已有相同項目","準備寫入內容","暫停：等待真人核准才寫入"],review:"寫入公司系統需要核准。內容已準備好，按核准後才會寫入。"}
+  ]}
+];
+var cur=null,busy=false;
+var $=function(id){return document.getElementById(id)};
+function renderAgents(){
+  var ul=$("agents");ul.innerHTML="";
+  AGENTS.forEach(function(a){
+    var li=document.createElement("li"),b=document.createElement("button");
+    b.type="button";b.setAttribute("aria-pressed",cur&&cur.id===a.id?"true":"false");
+    b.innerHTML=a.name+"<small>"+a.desc+"</small>";
+    b.onclick=function(){if(!busy)select(a)};
+    li.appendChild(b);ul.appendChild(li);
+  });
+}
+function select(a){
+  cur=a;renderAgents();
+  $("chat-title").textContent=a.name;
+  $("msgs").innerHTML='<p class="empty">點下方的示範問題，看'+a.name+'怎麼處理。</p>';
+  $("steps").innerHTML="";$("review").textContent="尚未執行。點選對話下方的問題開始。";
+  var c=$("chips");c.innerHTML="";
+  a.qs.forEach(function(item){
+    var b=document.createElement("button");b.type="button";b.textContent=item.q;
+    b.onclick=function(){run(item)};c.appendChild(b);
+  });
+}
+function addMsg(who,text,cls){
+  var m=$("msgs"),e=m.querySelector(".empty");if(e)e.remove();
+  var d=document.createElement("div");d.className="msg "+cls;
+  var s=document.createElement("span");s.className="who";s.textContent=who;
+  d.appendChild(s);d.appendChild(document.createTextNode(text));
+  m.appendChild(d);m.scrollTop=m.scrollHeight;
+}
+function setBusy(v){busy=v;Array.prototype.forEach.call(document.querySelectorAll(".chips button,.agents button"),function(b){b.disabled=v})}
+function run(item){
+  if(busy)return;setBusy(true);
+  addMsg("示範使用者",item.q,"user");
+  var ol=$("steps");ol.innerHTML="";
+  item.steps.forEach(function(s){var li=document.createElement("li");li.innerHTML=s+'<span class="st">等待中</span>';ol.appendChild(li)});
+  $("review").textContent="執行中……";
+  var lis=ol.querySelectorAll("li"),i=0;
+  var fast=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  (function tick(){
+    if(i<lis.length){var pause=item.steps[i].indexOf("暫停")===0;lis[i].classList.add(pause?"wait":"done");lis[i].querySelector(".st").textContent=pause?"待核准（不會自動執行）":"完成";i++;setTimeout(tick,fast?0:350);return}
+    addMsg(cur.name+"（示範）",item.a,"bot");
+    $("review").textContent=item.review;setBusy(false);
+  })();
+}
+select(AGENTS[0]);
+</script>
+</body>
+</html>
