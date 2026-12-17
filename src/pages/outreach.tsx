@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ExternalLink, Mail, Send } from 'lucide-react';
 import type { Lead, LeadsPayload } from '../leads/model';
+import { canCreateDrafts, canSendAll } from '../outreach/buttons';
 import { ambiguousProductLeads, buildEmail, eligibility, leadsForProduct, outreachProducts, PRODUCT_TEMPLATES } from '../outreach/model';
 
 interface Status { gmailConnected: boolean; gmailMode: 'gmail' | 'local-test'; maxBatch: number }
@@ -72,6 +73,7 @@ export function OutreachPanel() {
   const list = useMemo(() => (leads && product ? leadsForProduct(leads, product) : []), [leads, product]);
   const ambiguous = useMemo(() => (leads ? ambiguousProductLeads(leads) : []), [leads]);
   const ready = list.filter((l) => eligibility(l).ok && buildEmail(l));
+  const buttonState = { product, leadsLoaded: leads !== null && leadsError === null, readyCount: ready.length, gmailConnected: status?.gmailConnected === true, busy: busy !== null };
   const batchForProduct = drafts && drafts.product === product ? drafts : null;
 
   const createDrafts = async () => {
@@ -120,10 +122,10 @@ export function OutreachPanel() {
         </label>
         {status && !status.gmailConnected && <a className="secondaryButton" href="/api/v2/gmail/connect" data-testid="gmail-connect"><Mail size={16} aria-hidden="true" />連接 Gmail</a>}
         {status?.gmailConnected && <span className="outGmail ok">{status.gmailMode === 'local-test' ? 'Gmail：本機測試假信箱' : 'Gmail 已連接'}</span>}
-        <button type="button" className="primary" disabled={!product || ready.length === 0 || busy !== null} onClick={() => void createDrafts()} data-testid="outreach-drafts">
+        <button type="button" className="primary" disabled={!canCreateDrafts(buttonState)} onClick={() => { if (canCreateDrafts(buttonState)) void createDrafts(); }} data-testid="outreach-drafts">
           <Mail size={16} aria-hidden="true" />{busy === 'drafts' ? '建立中…' : '放到草稿'}
         </button>
-        <button type="button" className="dangerButton" disabled={!product || busy !== null} onClick={() => void openConfirm()} data-testid="outreach-send">
+        <button type="button" className="dangerButton" disabled={!canSendAll(buttonState)} onClick={() => { if (canSendAll(buttonState)) void openConfirm(); }} data-testid="outreach-send">
           <Send size={16} aria-hidden="true" />{busy === 'preview' ? '確認中…' : '一鍵全部寄出'}
         </button>
       </div>
