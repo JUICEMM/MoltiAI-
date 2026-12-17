@@ -18,6 +18,8 @@ export interface OAuthTransaction {
   nonce: string;
   verifier: string;
   returnTo: string;
+  /** The redirect_uri sent to Google; the code exchange must reuse exactly this value. */
+  redirectUri: string;
   exp: number;
 }
 
@@ -29,18 +31,19 @@ export function safeReturnTo(value: string | null): string {
   return value.slice(0, 512);
 }
 
-export function createAuthStart(config: GoogleOAuthConfig, secret: string, returnTo: string, now = new Date()) {
+export function createAuthStart(config: GoogleOAuthConfig, secret: string, returnTo: string, now = new Date(), redirectUri = config.redirectUri) {
   const tx: OAuthTransaction = {
     state: randomToken(),
     nonce: randomToken(),
     verifier: randomToken(48),
     returnTo: safeReturnTo(returnTo),
+    redirectUri,
     exp: Math.floor(now.getTime() / 1000) + OAUTH_TX_TTL_SECONDS,
   };
   const url = new URL(GOOGLE_AUTH_ENDPOINT);
   url.search = new URLSearchParams({
     client_id: config.clientId,
-    redirect_uri: config.redirectUri,
+    redirect_uri: redirectUri,
     response_type: 'code',
     scope: 'openid email',
     state: tx.state,
@@ -52,14 +55,15 @@ export function createAuthStart(config: GoogleOAuthConfig, secret: string, retur
   return { redirectUrl: url.toString(), txCookieValue: signPayload({ ...tx }, secret, TX_PURPOSE), tx };
 }
 
-export function readTransaction(value: string | undefined, secret: string, now = new Date()): OAuthTransaction | null {
+export function readTransaction(value: string | undefined, secret: string, now = new Date(), fallbackRedirectUri = ''): OAuthTransaction | null {
   if (!value) return null;
   const p = verifyPayload(value, secret, TX_PURPOSE);
   if (!p) return null;
   const { state, nonce, verifier, returnTo, exp } = p;
+  const redirectUri = typeof p.redirectUri === 'string' && p.redirectUri ? p.redirectUri : fallbackRedirectUri;
   if (typeof state !== 'string' || typeof nonce !== 'string' || typeof verifier !== 'string') return null;
   if (typeof returnTo !== 'string' || typeof exp !== 'number' || exp <= Math.floor(now.getTime() / 1000)) return null;
-  return { state, nonce, verifier, returnTo: safeReturnTo(returnTo), exp };
+  return { state, nonce, verifier, returnTo: safeReturnTo(returnTo), redirectUri, exp };
 }
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;

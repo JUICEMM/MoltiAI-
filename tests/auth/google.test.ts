@@ -1,6 +1,6 @@
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTPayload } from 'jose';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { OAUTH_TX_COOKIE, SESSION_COOKIE } from '../../server/lib/auth/config';
+import { isTrustedDeploymentHost, OAUTH_TX_COOKIE, resolveRedirectUri, SESSION_COOKIE } from '../../server/lib/auth/config';
 import { sha256Base64Url } from '../../server/lib/auth/crypto';
 import { safeReturnTo } from '../../server/lib/auth/google';
 import { handleGoogleCallback, handleGoogleStart, handleLogout, handleSession, type AuthDeps } from '../../server/lib/auth/handlers';
@@ -157,5 +157,63 @@ describe('logout and session', () => {
     expect(handleSession(null).status).toBe(401);
     const res = handleSession({ kind: 'user', email: 'owner@example.com', issuedAt: 0, expiresAt: NOW_S + 60 });
     expect(await res.json()).toMatchObject({ ok: true, data: { email: 'owner@example.com' } });
+  });
+});
+
+describe('redirect_uri follows the request host (host-only __Host- cookie)', () => {
+  const BOARD = 'https://molti-ai-git-board-1216-integrated-dk6338-9131s-projects.vercel.app';
+
+  it('trusted preview host: Google is sent back to the same host that set the cookie', () => {
+    const res = handleGoogleStart(new Request(BOARD + '/api/auth/google/start?returnTo=/board'), ENV, { now: NOW });
+    const loc = new URL(res.headers.get('location') ?? '');
+    expect(loc.searchParams.get('redirect_uri')).toBe(BOARD + '/api/auth/google/callback');
+    expect(res.headers.get('set-cookie')).toMatch(/^__Host-molti_oauth=[^;]+; Path=\/; Max-Age=600; HttpOnly; Secure; SameSite=Lax$/);
+  });
+
+  it('production host uses its own callback', () => {
+    expect(resolveRedirectUri('https://molti-ai-drab.vercel.app/api/auth/google/start', 'https://x.test/api/auth/google/callback')).toBe('https://molti-ai-drab.vercel.app/api/auth/google/callback');
+  });
+
+  it.each([
+    'https://molti-ai-evil.vercel.app/api/auth/google/start',
+    'https://molti-ai-x-dk6338-9131s-projects.vercel.app.evil.test/api/auth/google/start',
+    'https://evil-molti-ai-x-dk6338-9131s-projects.vercel.app/api/auth/google/start',
+    'http://molti-ai-drab.vercel.app/api/auth/google/start',
+    'https://molti-ai-drab.vercel.app:8443/api/auth/google/start',
+    'https://preview.example.test/api/auth/google/start',
+  ])('untrusted host %s falls back to GOOGLE_OAUTH_REDIRECT_URI', (u) => {
+    expect(resolveRedirectUri(u, ENV.GOOGLE_OAUTH_REDIRECT_URI)).toBe(ENV.GOOGLE_OAUTH_REDIRECT_URI);
+  });
+
+  it('trusts the exact VERCEL_BRANCH_URL host', () => {
+    expect(isTrustedDeploymentHost('custom-branch.example.app', { VERCEL_BRANCH_URL: 'custom-branch.example.app' })).toBe(true);
+  });
+
+  it('full flow on the board host: callback exchanges the code with the same redirect_uri and signs in', async () => {
+    const res = handleGoogleStart(new Request(BOARD + '/api/auth/google/start?returnTo=/board'), ENV, { now: NOW });
+    const loc = new URL(res.headers.get('location') ?? '');
+    const txCookie = (res.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    const nonce = loc.searchParams.get('nonce') ?? '';
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      expect(new URLSearchParams(String(init.body)).get('redirect_uri')).toBe(BOARD + '/api/auth/google/callback');
+      return new Response(JSON.stringify({ id_token: await idToken({ nonce }) }), { status: 200 });
+    });
+    const cb = await handleGoogleCallback(
+      new Request(BOARD + '/api/auth/google/callback?code=c&state=' + encodeURIComponent(loc.searchParams.get('state') ?? ''), { headers: { cookie: txCookie } }),
+      ENV,
+      { now: NOW, jwks, fetch: fetchMock },
+    );
+    expect(cb.status).toBe(302);
+    expect(cb.headers.get('location')).toBe('/board');
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a transaction cookie replayed on a different trusted host', async () => {
+    const res = handleGoogleStart(new Request(BOARD + '/api/auth/google/start'), ENV, { now: NOW });
+    const loc = new URL(res.headers.get('location') ?? '');
+    const txCookie = (res.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    const other = 'https://molti-ai-drab.vercel.app/api/auth/google/callback?code=c&state=' + encodeURIComponent(loc.searchParams.get('state') ?? '');
+    const cb = await handleGoogleCallback(new Request(other, { headers: { cookie: txCookie } }), ENV, { now: NOW, jwks });
+    expect(cb.status).toBe(401);
   });
 });

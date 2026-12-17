@@ -2,7 +2,7 @@
 // Nitro routes under server/api/auth/** only adapt them.
 
 import type { JWTVerifyGetKey } from 'jose';
-import { OAUTH_TX_COOKIE, OAUTH_TX_TTL_SECONDS, readAuthConfig, SESSION_COOKIE, SESSION_TTL_SECONDS, type Env } from './config';
+import { OAUTH_TX_COOKIE, OAUTH_TX_TTL_SECONDS, readAuthConfig, resolveRedirectUri, SESSION_COOKIE, SESSION_TTL_SECONDS, type Env } from './config';
 import { clearCookie, parseCookies, serializeCookie } from './cookies';
 import { safeEqual } from './crypto';
 import { createAuthStart, defaultGoogleJwks, exchangeCode, readTransaction, verifyGoogleIdToken, type FetchLike } from './google';
@@ -25,7 +25,8 @@ export function handleGoogleStart(request: Request, env: Env, deps: AuthDeps = {
   const config = readAuthConfig(env);
   if (!config.google || !config.sessionSecret) return notConfigured(config.missingForLogin);
   const returnTo = new URL(request.url).searchParams.get('returnTo');
-  const start = createAuthStart(config.google, config.sessionSecret, returnTo ?? '/', deps.now);
+  const redirectUri = resolveRedirectUri(request.url, config.google.redirectUri, env);
+  const start = createAuthStart(config.google, config.sessionSecret, returnTo ?? '/', deps.now, redirectUri);
   const headers = new Headers({ location: start.redirectUrl, 'cache-control': 'no-store' });
   headers.append('set-cookie', serializeCookie(OAUTH_TX_COOKIE, start.txCookieValue, OAUTH_TX_TTL_SECONDS));
   return new Response(null, { status: 302, headers });
@@ -42,15 +43,16 @@ export async function handleGoogleCallback(request: Request, env: Env, deps: Aut
   const params = new URL(request.url).searchParams;
   if (params.get('error')) return fail(401, 'google_denied', 'Google sign-in was cancelled or denied.');
 
-  const tx = readTransaction(parseCookies(request.headers.get('cookie')).get(OAUTH_TX_COOKIE), config.sessionSecret, now);
+  const expectedRedirectUri = resolveRedirectUri(request.url, config.google.redirectUri, env);
+  const tx = readTransaction(parseCookies(request.headers.get('cookie')).get(OAUTH_TX_COOKIE), config.sessionSecret, now, config.google.redirectUri);
   const state = params.get('state');
   const code = params.get('code');
-  if (!tx || !state || !safeEqual(state, tx.state)) return fail(401, 'invalid_state', 'Sign-in session expired or state mismatch. Please try again.');
+  if (!tx || !state || !safeEqual(state, tx.state) || tx.redirectUri !== expectedRedirectUri) return fail(401, 'invalid_state', 'Sign-in session expired or state mismatch. Please try again.');
   if (!code) return fail(400, 'missing_code', 'Missing authorization code.');
 
   let email: string;
   try {
-    const idToken = await exchangeCode(code, tx.verifier, config.google, deps.fetch);
+    const idToken = await exchangeCode(code, tx.verifier, { ...config.google, redirectUri: tx.redirectUri }, deps.fetch);
     email = await verifyGoogleIdToken(idToken, { clientId: config.google.clientId, nonce: tx.nonce, jwks: deps.jwks ?? defaultGoogleJwks(), now });
   } catch {
     return fail(401, 'invalid_id_token', 'Google sign-in could not be verified.');

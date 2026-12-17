@@ -4,6 +4,10 @@
 export type Env = Readonly<Record<string, string | undefined>>;
 
 export const PRODUCTION_ORIGIN = 'https://molti-ai-drab.vercel.app';
+export const GOOGLE_CALLBACK_PATH = '/api/auth/google/callback';
+const PRODUCTION_HOST = 'molti-ai-drab.vercel.app';
+/** This Vercel project's preview hosts (branch and per-deployment URLs) under the team scope. */
+const PREVIEW_HOST_PATTERN = /^molti-ai-[a-z0-9-]+-dk6338-9131s-projects\.vercel\.app$/;
 export const DEFAULT_ALLOWLIST = 'michael@moltiai.com';
 export const SESSION_COOKIE = '__Host-molti_session';
 export const OAUTH_TX_COOKIE = '__Host-molti_oauth';
@@ -47,7 +51,7 @@ function validRedirectUri(raw: string | null): string | null {
     const url = new URL(raw);
     const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
     if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) return null;
-    if (url.pathname !== '/api/auth/google/callback') return null;
+    if (url.pathname !== GOOGLE_CALLBACK_PATH) return null;
     return url.toString();
   } catch {
     return null;
@@ -89,4 +93,29 @@ export function allowedOrigins(env: Env): Set<string> {
   const redirect = validRedirectUri(nonEmpty(env.GOOGLE_OAUTH_REDIRECT_URI));
   if (redirect) origins.add(new URL(redirect).origin);
   return origins;
+}
+
+/** True only for this project's own deployment hosts: production, its preview pattern, or Vercel's own URLs. */
+export function isTrustedDeploymentHost(host: string, env: Env = {}): boolean {
+  const h = host.trim().toLowerCase();
+  if (!h || !/^[a-z0-9.-]+$/.test(h)) return false;
+  if (h === PRODUCTION_HOST || PREVIEW_HOST_PATTERN.test(h)) return true;
+  return [env.VERCEL_URL, env.VERCEL_BRANCH_URL, env.VERCEL_PROJECT_PRODUCTION_URL].some((v) => nonEmpty(v)?.toLowerCase() === h);
+}
+
+/**
+ * The OAuth callback must land on the same host that set the host-only `__Host-` transaction cookie,
+ * otherwise the browser never sends it back and the callback fails with invalid_state.
+ * Trusted deployment hosts get their own callback; anything else falls back to GOOGLE_OAUTH_REDIRECT_URI.
+ */
+export function resolveRedirectUri(requestUrl: string, fallback: string, env: Env = {}): string {
+  try {
+    const url = new URL(requestUrl);
+    if (url.protocol === 'https:' && !url.port && isTrustedDeploymentHost(url.hostname, env)) {
+      return `https://${url.hostname.toLowerCase()}${GOOGLE_CALLBACK_PATH}`;
+    }
+  } catch {
+    // fall through to the configured URI
+  }
+  return fallback;
 }
