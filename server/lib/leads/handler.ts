@@ -23,13 +23,21 @@ export async function defaultRead(env: Env, deps: LeadsDeps): Promise<RawLeadDat
   return { missing: source.missing };
 }
 
+/** 只保留 leads source 模組自己的錯誤訊息；其他錯誤只記類型名稱。 */
+export function safeLeadError(error: unknown): string {
+  if (error instanceof Error && error.message.startsWith('leads source:')) return error.message.slice(0, 160);
+  return error instanceof Error ? error.name : 'unknown';
+}
+
 export async function handleLeads(method: string, principal: Principal | null | undefined, env: Env, deps: LeadsDeps = {}): Promise<Response> {
   if (method !== 'GET' && method !== 'HEAD') return errorResponse(405, 'method_not_allowed', '此頁面為唯讀，只接受 GET。', { allow: 'GET' });
   if (!principal || principal.kind !== 'user') return errorResponse(403, 'forbidden', '請用授權帳號登入後再查看。');
   let raw: RawLeadData | { missing: string[] };
   try {
     raw = await (deps.read ? deps.read(env) : defaultRead(env, deps));
-  } catch {
+  } catch (error) {
+    // 只記錄錯誤原因（來源模組的訊息只含階段與 HTTP 狀態碼，不含權杖或客戶資料），方便線上排查。
+    console.error('[leads] source error:', safeLeadError(error), 'oidcHeader=' + Boolean(deps.oidcToken), 'vercelEnv=' + String(env.VERCEL_ENV ?? ''));
     return errorResponse(502, 'leads_source_error', '讀取潛在客戶資料失敗，請稍後重新整理。');
   }
   if ('missing' in raw) {
