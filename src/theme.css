@@ -267,3 +267,14 @@ input, textarea, select { color-scheme: dark; background-color: #0b1019; color: 
 @media (max-width: 1100px) { .aiButtons { grid-template-columns: repeat(3, minmax(0, 1fr)); } .outList { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) { .aiButtons { grid-template-columns: repeat(2, minmax(0, 1fr)); } .outLead dl { grid-template-columns: minmax(0, 1fr); } .outControls > * { width: 100%; } }
 
+
+/* V2-M2 KPI cards / V2-M3 pipeline summary */
+.kpiGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.kpiCard { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: grid; gap: 4px; align-content: start; }
+.kpiLabel { font-size: 12px; color: var(--text-muted); }
+.kpiValue { font-size: 24px; }
+.kpiUnknown .kpiValue { color: var(--text-muted); }
+.kpiRatio, .kpiReason, .kpiDef { font-size: 12px; color: var(--text-muted); line-height: 1.5; }
+.pipelineList { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+.pipelineList li { display: flex; justify-content: space-between; gap: 8px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: 13px; }
+.linkButton { background: none; border: 0; color: var(--accent-text); cursor: pointer; font: inherit; display: inline-flex; gap: 4px; align-items: center; padding: 0 0 0 6px; }

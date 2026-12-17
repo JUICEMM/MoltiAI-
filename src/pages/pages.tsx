@@ -1,13 +1,14 @@
 // V2 pages. Sections whose module is not built yet say so ("建置中") and show no numbers.
 import type { Dispatch, SetStateAction } from 'react';
 import { ArrowRight, Clapperboard, ExternalLink, FileVideo, Search, Sparkles } from 'lucide-react';
-import { AGENTS, agentById, KPI_NAMES } from '../config/agents';
+import { AGENTS, agentById } from '../config/agents';
 import { PageHeader } from '../layout';
 import { SalesOS, type WorkspaceSession } from '../legacy/sales-os';
 import { AgentsPage, ManagementPage, type AgentRun } from '../legacy/workspace';
 import { Link } from '../router';
 import type { AgentId } from '../routes';
 import { BuildingState, Card, DataSourceNote, EmptyState, StatusBadge } from '../components/ui';
+import { KpiCards, PipelineSummary, useKpi } from './kpi';
 
 function ExternalAgentLink({ url, name }: { url: string; name: string }) {
   return (
@@ -25,9 +26,10 @@ const QUICK_LINKS = [
 ];
 
 export function HomePage() {
+  const kpi = useKpi();
   return (
     <main className="v2Page" data-testid="page-home">
-      <PageHeader eyebrow="MOLTIAI AI REVENUE OPERATING SYSTEM" title="Command Center" description="三個 AI Agent 的狀態、營收漏斗與 Pipeline 都會在這裡；尚未完成的區塊標示「建置中」，不顯示任何數字。" />
+      <PageHeader eyebrow="MOLTIAI AI REVENUE OPERATING SYSTEM" title="Command Center" description="KPI 與 Pipeline 由 CRM、潛在客戶試算表即時計算（唯讀）；資料不存在時顯示「未知」與原因，不補 0。" />
 
       <Card eyebrow="V2-M1" title="AI Agents" testId="section-agents">
         <div className="agentPlaceholderGrid">
@@ -46,11 +48,11 @@ export function HomePage() {
       </Card>
 
       <Card eyebrow="V2-M2" title="Business KPI" testId="section-kpi" actions={<Link className="secondaryButton" to="/kpi">KPI 頁面<ArrowRight size={16} /></Link>}>
-        <BuildingState module="V2-M2">七個 KPI：{KPI_NAMES.map((kpi) => kpi.label).join('、')}。接上資料來源前不顯示任何數字。</BuildingState>
+        <KpiCards state={kpi.state} reload={kpi.reload} />
       </Card>
 
       <Card eyebrow="V2-M3" title="Pipeline 摘要" testId="section-pipeline" actions={<Link className="secondaryButton" to="/war-room">Sales War Room<ArrowRight size={16} /></Link>}>
-        <BuildingState module="V2-M3">七階段 Pipeline（Prospect → Qualified → Contacted → Proposal → Negotiation → Won → Lost）將存於資料庫後在此摘要。</BuildingState>
+        <PipelineSummary state={kpi.state} reload={kpi.reload} />
       </Card>
 
       <Card title="快捷入口" testId="section-shortcuts">
@@ -69,14 +71,15 @@ export function HomePage() {
 }
 
 export function KpiPage() {
+  const kpi = useKpi();
   return (
     <main className="v2Page" data-testid="page-kpi">
-      <PageHeader eyebrow="V2-M2" title="Business KPI Dashboard" description="七個 KPI 卡將使用同一個元件，顯示真實數值、資料來源與更新時間；接不到資料時顯示「未連線／待接資料」。" />
-      <Card>
-        <BuildingState module="V2-M2">
-          <ul className="plainList">{KPI_NAMES.map((kpi) => <li key={kpi.key}>{kpi.label}</li>)}</ul>
-        </BuildingState>
-        <DataSourceNote source="Google 試算表「MoltiAI 銷售追蹤主表」（唯讀）、Wix 付款紀錄（唯讀）">尚未連線</DataSourceNote>
+      <PageHeader eyebrow="V2-M2" title="Business KPI Dashboard" description="七個 KPI 由 CRM「銷售追蹤」與潛在客戶試算表即時計算（唯讀）；每張卡附定義，資料不存在時顯示「未知」與原因。" />
+      <Card title="七個 KPI">
+        <KpiCards state={kpi.state} reload={kpi.reload} detailed />
+      </Card>
+      <Card eyebrow="V2-M3" title="Pipeline 階段分佈">
+        <PipelineSummary state={kpi.state} reload={kpi.reload} />
       </Card>
     </main>
   );
