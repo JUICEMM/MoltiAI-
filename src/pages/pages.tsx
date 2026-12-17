@@ -127,10 +127,12 @@ export function AgentPage({ agentId }: { agentId: AgentId }) {
   );
 }
 
-export function OrgPage({ runs, setRuns }: { runs: AgentRun[]; setRuns: Dispatch<SetStateAction<AgentRun[]>> }) {
+export function OrgPage({ runs, setRuns, variant = 'org' }: { runs: AgentRun[]; setRuns: Dispatch<SetStateAction<AgentRun[]>>; variant?: 'org' | 'deepseek' }) {
   return (
-    <main className="v2Page" data-testid="page-org">
-      <PageHeader eyebrow="次要頁面" title="AI 組織" description="原本首頁的部門 AI 組織圖與自動化藍圖。" />
+    <main className="v2Page" data-testid={variant === 'deepseek' ? 'page-deepseek' : 'page-org'}>
+      {variant === 'deepseek'
+        ? <PageHeader eyebrow="DeepSeek" title="DeepSeek 工作台" description="選部門 Agent、輸入任務，按「執行 Agent」交給 DeepSeek 執行；下方是部門 AI 組織圖與自動化藍圖。" />
+        : <PageHeader eyebrow="次要頁面" title="AI 組織" description="原本首頁的部門 AI 組織圖與自動化藍圖。" />}
       <div className="engineDisclosure" role="note">
         <strong>實際執行引擎：DeepSeek</strong>
         <span>下列所有部門 Agent 都由 DeepSeek API 執行；名稱只代表工作角色，不代表其他廠商的原生模型服務。DeepSeek 未完成時，結果會標示為未完成，不會當成 AI 成功。</span>

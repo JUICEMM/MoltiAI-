@@ -12,6 +12,8 @@ describe('matchRoute', () => {
     ['/filmora', 'filmora'],
     ['/vidgo', 'vidgo'],
     ['/org', 'org'],
+    ['/deepseek', 'deepseek'],
+    ['/deepseek/', 'deepseek'],
     ['/kpi/', 'kpi'],
   ])('%s -> %s', (path, name) => {
     expect(matchRoute(path).name).toBe(name);

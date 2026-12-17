@@ -51,8 +51,9 @@ describe('開發信範本與資格', () => {
 
 describe('AI 聯絡入口', () => {
   it('六個 AI 都在，而且是聯絡入口不是看板', () => {
-    expect(AI_CONTACTS.map((c) => c.id)).toEqual(['grok', 'claude', 'chatgpt', 'gemini', 'copilot', 'muse']);
-    for (const c of AI_CONTACTS) expect(c.url.startsWith('https://')).toBe(true);
+    expect(AI_CONTACTS.map((c) => c.id)).toEqual(['grok', 'claude', 'chatgpt', 'gemini', 'copilot', 'deepseek', 'muse']);
+    for (const c of AI_CONTACTS) expect(c.internal ? c.url.startsWith('/') && !c.url.startsWith('//') : c.url.startsWith('https://')).toBe(true);
+    expect(AI_CONTACTS.find((c) => c.id === 'deepseek')).toMatchObject({ url: '/deepseek', internal: true });
     expect(AI_CONTACTS.find((c) => c.id === 'claude')?.opener).toBe('請你接手金總經理的工作。');
   });
 });

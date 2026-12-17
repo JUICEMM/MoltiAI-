@@ -14,6 +14,7 @@ export type RouteMatch =
   | { name: 'filmora' }
   | { name: 'vidgo' }
   | { name: 'org' }
+  | { name: 'deepseek' }
   | { name: 'agent'; agentId: AgentId }
   | { name: 'not-found' };
 
@@ -42,6 +43,7 @@ const STATIC_ROUTES: Record<string, RouteMatch> = {
   '/filmora': { name: 'filmora' },
   '/vidgo': { name: 'vidgo' },
   '/org': { name: 'org' },
+  '/deepseek': { name: 'deepseek' },
 };
 
 /** Old in-app view names (before V2 there was no URL routing; views lived in React state). */

@@ -23,6 +23,7 @@ const TITLES: Record<RouteMatch['name'], string> = {
   filmora: 'Filmora',
   vidgo: 'Vidgo',
   org: 'AI 組織',
+  deepseek: 'DeepSeek 工作台',
   agent: 'Agent',
   'not-found': '找不到頁面',
 };
@@ -53,6 +54,7 @@ function SignedInApp({ email, pathname }: { email: string; pathname: string }) {
     case 'filmora': page = <FilmoraPage />; break;
     case 'vidgo': page = <VidgoPage />; break;
     case 'org': page = <OrgPage runs={runs} setRuns={setRuns} />; break;
+    case 'deepseek': page = <OrgPage runs={runs} setRuns={setRuns} variant="deepseek" />; break;
     case 'agent': page = <AgentPage agentId={route.agentId} />; break;
     default: page = <NotFoundPage />;
   }

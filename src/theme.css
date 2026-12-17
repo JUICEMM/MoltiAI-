@@ -230,7 +230,7 @@ input, textarea, select { color-scheme: dark; background-color: #0b1019; color: 
 .aiContact p, .outreach p { margin: 0; font-size: 13px; line-height: 1.6; }
 .aiTaskLabel { display: grid; gap: 4px; font-size: 13px; color: var(--text-muted); }
 .aiTaskLabel textarea, .outSelect select, .outDialogBox input { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 10px; font: inherit; min-height: var(--tap); width: 100%; box-sizing: border-box; }
-.aiButtons { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.aiButtons { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
 .aiButton { text-align: left; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 10px; display: grid; gap: 4px; cursor: pointer; min-height: var(--tap); font: inherit; }
 .aiButton:hover { border-color: var(--accent-text); }
 .aiButton strong { display: flex; gap: 4px; align-items: center; font-size: 14px; }

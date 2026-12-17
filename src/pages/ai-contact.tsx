@@ -14,7 +14,9 @@ export function AiContactPanel() {
     } catch {
       setCopied(null);
     }
-    window.open(c.url, '_blank', 'noopener,noreferrer');
+    // 站內頁面（DeepSeek 工作台）留在同一個分頁，沿用看板的登入狀態。
+    if (c.internal) window.location.assign(c.url);
+    else window.open(c.url, '_blank', 'noopener,noreferrer');
   };
   return (
     <section className="aiContact" id="ai-contact" aria-labelledby="ai-contact-title" data-testid="ai-contact">

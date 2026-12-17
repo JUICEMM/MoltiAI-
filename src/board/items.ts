@@ -135,7 +135,7 @@ export const BOARD_ITEMS: readonly BoardItem[] = [
     id: 'ai-contact',
     title: '頁面聯絡各 AI',
     column: 'done',
-    status: '本頁上方「聯絡 AI」：金總經理、Claude、ChatGPT、Gemini、Copilot、Muse。按下會複製派工句並開啟那個 AI，到對方頁面貼上送出。',
+    status: '本頁上方「聯絡 AI」：金總經理、Claude、ChatGPT、Gemini、Copilot、DeepSeek、Muse。DeepSeek 開啟站內 DeepSeek 工作台（/deepseek）。按下會複製派工句並開啟那個 AI，到對方頁面貼上送出。',
     next: '線上部署後即可使用。',
     blockedOnMichael: false,
     links: [{ label: '跳到聯絡 AI', href: '#ai-contact' }],
