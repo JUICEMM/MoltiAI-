@@ -1,6 +1,7 @@
 // URL routes for the V2 shell (no router library). Pure functions only, so they are unit-tested in Node.
 
-export const AGENT_IDS = ['grok', 'codex', 'gemini'] as const;
+/** V2-M1：七位 AI 成員（2026-12-23）。舊網址 /agents/codex 導向 /agents/chatgpt。 */
+export const AGENT_IDS = ['grok', 'chatgpt', 'claude', 'gemini', 'muse', 'copilot', 'deepseek'] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 
 export type RouteMatch =
@@ -68,6 +69,7 @@ export function matchRoute(pathname: string): RouteMatch {
   const fixed = STATIC_ROUTES[path];
   if (fixed) return fixed;
   const agent = /^\/agents\/([a-z]+)$/.exec(path);
+  if (agent && agent[1] === 'codex') return { name: 'agent', agentId: 'chatgpt' };
   if (agent && (AGENT_IDS as readonly string[]).includes(agent[1])) return { name: 'agent', agentId: agent[1] as AgentId };
   return { name: 'not-found' };
 }

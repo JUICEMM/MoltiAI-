@@ -5,6 +5,7 @@ import { PageHeader } from '../layout';
 import { DataSourceNote } from '../components/ui';
 import { AiContactPanel } from './ai-contact';
 import { OutreachPanel } from './outreach';
+import { DispatchPanel } from './dispatch';
 import { BOARD_AS_OF, BOARD_COLUMNS, BOARD_ITEMS, blockedOnMichael, itemsInColumn, type BoardItem, type BoardLink } from '../board/items';
 
 function ItemLink({ link }: { link: BoardLink }) {
@@ -31,12 +32,13 @@ export function BoardPage() {
   return (
     <div className="v2Page">
       <PageHeader eyebrow="MOLTIAI 整合看板" title="整合工作看板" description="全部工作放在同一塊看板，依工作排，不依 Agent 排。派工與收回報都由金總經理統一處理。"
-        actions={<a className="secondaryButton" href="#outreach">產品開發信</a>} />
+        actions={<><a className="secondaryButton" href="#dispatch">直接交派工作</a><a className="secondaryButton" href="#outreach">產品開發信</a></>} />
       <section className="boardSummary" aria-label="摘要">
         <div><strong>{BOARD_ITEMS.length}</strong><span>件工作</span></div>
         <div className="warn"><strong>{waiting.length}</strong><span>件卡在你</span></div>
         {BOARD_COLUMNS.map((column) => <div key={column.id}><strong>{itemsInColumn(column.id).length}</strong><span>{column.label}</span></div>)}
       </section>
+      <DispatchPanel />
       <AiContactPanel />
       <div className="boardColumns" data-testid="board-columns">
         {BOARD_COLUMNS.map((column) => (

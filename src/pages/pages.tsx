@@ -1,4 +1,4 @@
-// V2 pages. Sections whose module is not built yet say so ("建置中") and show no numbers.
+// V2 pages. 每個區塊只顯示真實來源的資料；沒有來源時顯示「未知／待確認」並寫原因。
 import type { Dispatch, SetStateAction } from 'react';
 import { ArrowRight, Clapperboard, ExternalLink, FileVideo, Search, Sparkles } from 'lucide-react';
 import { AGENTS, agentById } from '../config/agents';
@@ -7,8 +7,11 @@ import { SalesOS, type WorkspaceSession } from '../legacy/sales-os';
 import { AgentsPage, ManagementPage, type AgentRun } from '../legacy/workspace';
 import { Link } from '../router';
 import type { AgentId } from '../routes';
-import { BuildingState, Card, DataSourceNote, EmptyState, StatusBadge } from '../components/ui';
+import { Card, DataSourceNote, EmptyState, StatusBadge } from '../components/ui';
+import { ProductPage } from './product';
+import { FILMORA_PAGE, VIDGO_PAGE } from '../products/copy';
 import { KpiCards, PipelineSummary, useKpi } from './kpi';
+import { AgentActivitySummary, AgentRecentList, noStatusText, useAgentActivity } from './agent-activity';
 
 function ExternalAgentLink({ url, name }: { url: string; name: string }) {
   return (
@@ -27,6 +30,7 @@ const QUICK_LINKS = [
 
 export function HomePage() {
   const kpi = useKpi();
+  const activity = useAgentActivity();
   return (
     <main className="v2Page" data-testid="page-home">
       <PageHeader eyebrow="MOLTIAI AI REVENUE OPERATING SYSTEM" title="Command Center" description="KPI 與 Pipeline 由 CRM、潛在客戶試算表即時計算（唯讀）；資料不存在時顯示「未知」與原因，不補 0。" />
@@ -35,9 +39,10 @@ export function HomePage() {
         <div className="agentPlaceholderGrid">
           {AGENTS.map((agent) => (
             <article className="agentPlaceholder" key={agent.id}>
-              <div className="agentPlaceholderTop"><h3>{agent.name}</h3><StatusBadge status="building" /></div>
+              <div className="agentPlaceholderTop"><h3>{agent.name}</h3><StatusBadge status="unconnected" label={agent.id === 'deepseek' ? '無即時狀態來源' : '外部 AI 無即時狀態 API'} /></div>
               <p>{agent.role}</p>
-              <p className="muted small">狀態、目前任務、今日經本站派工次數與最後同步時間將於 V2-M1 接上真實來源。</p>
+              <p className="muted small">{noStatusText(agent.id)}</p>
+              <AgentActivitySummary state={activity.state} reload={activity.reload} agentId={agent.id} />
               <div className="buttonRow">
                 <Link className="secondaryButton" to={`/agents/${agent.id}`}>Open<ArrowRight size={16} /></Link>
                 <ExternalAgentLink url={agent.externalUrl} name={agent.name} />
@@ -89,7 +94,7 @@ export function WarRoomPage({ session }: { session: WorkspaceSession }) {
   return (
     <div data-testid="page-war-room">
       <div className="v2Notice">
-        <DataSourceNote source="這個瀏覽器的本機儲存（localStorage），只在此裝置可見">V2-M3 將改為資料庫並換成七階段看板</DataSourceNote>
+        <DataSourceNote source="這個瀏覽器的本機儲存（localStorage），只在此裝置可見">這裡的資料只存在這個瀏覽器；全公司共用的 Pipeline 階段分佈請看 KPI 頁（由 CRM 即時計算）</DataSourceNote>
       </div>
       <SalesOS session={session} />
     </div>
@@ -97,34 +102,23 @@ export function WarRoomPage({ session }: { session: WorkspaceSession }) {
 }
 
 export function FilmoraPage() {
-  return (
-    <main className="v2Page" data-testid="page-filmora">
-      <PageHeader eyebrow="V2-M6" title="Filmora 推薦中心" description="Filmora 與 Filmora TV；適用情境：企業影片、短影音、YouTube、TikTok。" />
-      <Card>
-        <BuildingState module="V2-M6">功能與價格敘述須與官方頁面一致，附官方網址與擷取日期後才上線；不放未經確認的優惠或規格。</BuildingState>
-      </Card>
-    </main>
-  );
+  return <ProductPage content={FILMORA_PAGE} />;
 }
 
 export function VidgoPage() {
-  return (
-    <main className="v2Page" data-testid="page-vidgo">
-      <PageHeader eyebrow="V2-M7" title="Vidgo 推薦中心" description="Vidgo AI（vidgo.co）：AI Video、AI Shorts、AI Batch Creation。" />
-      <Card>
-        <BuildingState module="V2-M7">產品描述待 Michael 確認後才上線，不編造功能或價格。</BuildingState>
-      </Card>
-    </main>
-  );
+  return <ProductPage content={VIDGO_PAGE} />;
 }
 
 export function AgentPage({ agentId }: { agentId: AgentId }) {
   const agent = agentById(agentId);
+  const activity = useAgentActivity();
   return (
     <main className="v2Page" data-testid={`page-agent-${agent.id}`}>
       <PageHeader eyebrow="V2-M1 · AGENT" title={agent.name} description={agent.role} actions={<ExternalAgentLink url={agent.externalUrl} name={agent.name} />} />
-      <Card title="近期任務與回執">
-        <BuildingState module="V2-M1">近期任務、回執摘要與狀態將來自本站稽核紀錄與 heartbeat；目前不顯示任何資料。</BuildingState>
+      <Card title="本站派工／執行紀錄">
+        <p className="muted small">{noStatusText(agent.id)}</p>
+        <AgentActivitySummary state={activity.state} reload={activity.reload} agentId={agent.id} />
+        <AgentRecentList state={activity.state} agentId={agent.id} />
       </Card>
     </main>
   );

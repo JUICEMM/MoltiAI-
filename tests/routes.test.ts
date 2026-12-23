@@ -19,11 +19,12 @@ describe('matchRoute', () => {
     expect(matchRoute(path).name).toBe(name);
   });
 
-  it('matches the three agent pages only', () => {
-    expect(matchRoute('/agents/grok')).toEqual({ name: 'agent', agentId: 'grok' });
-    expect(matchRoute('/agents/codex')).toEqual({ name: 'agent', agentId: 'codex' });
-    expect(matchRoute('/agents/gemini')).toEqual({ name: 'agent', agentId: 'gemini' });
-    expect(matchRoute('/agents/deepseek').name).toBe('not-found');
+  it('matches the seven AI member pages; old /agents/codex opens ChatGPT', () => {
+    for (const id of ['grok', 'chatgpt', 'claude', 'gemini', 'muse', 'copilot', 'deepseek']) {
+      expect(matchRoute('/agents/' + id)).toEqual({ name: 'agent', agentId: id });
+    }
+    expect(matchRoute('/agents/codex')).toEqual({ name: 'agent', agentId: 'chatgpt' });
+    expect(matchRoute('/agents/manus').name).toBe('not-found');
     expect(matchRoute('/agents').name).toBe('not-found');
   });
 
