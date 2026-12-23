@@ -5,6 +5,8 @@ describe('matchRoute', () => {
   it.each([
     ['/', 'home'],
     ['/kpi', 'kpi'],
+    ['/meeting', 'meeting'],
+    ['/meeting/', 'meeting'],
     ['/war-room', 'war-room'],
     ['/leads', 'leads'],
     ['/video-analysis', 'video-analysis'],
@@ -80,7 +82,7 @@ describe('helpers', () => {
 
   it('sidebar follows the handoff order', () => {
     expect(NAV_ITEMS.map((item) => item.label)).toEqual([
-      '整合看板', 'Command Center', 'KPI', 'Sales War Room', '找潛在客戶', 'ANALYZE URL', 'SCRIPT / 15S VIDEO', 'Filmora', 'Vidgo', 'AI 組織',
+      '整合看板', '會議室', 'Command Center', 'KPI', 'Sales War Room', '找潛在客戶', 'ANALYZE URL', 'SCRIPT / 15S VIDEO', 'Filmora', 'Vidgo', 'AI 組織',
     ]);
   });
 });

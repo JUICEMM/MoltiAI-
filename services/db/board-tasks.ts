@@ -65,6 +65,20 @@ export async function listBoardTasks(client: SqlClient, workspaceId: string, lim
   return rows.map(toTask);
 }
 
+/** 未完成（未刪除且狀態不是「已完成」）的派工單件數。 */
+export async function countOpenBoardTasks(client: SqlClient, workspaceId: string): Promise<number> {
+  const rows = await client.query("SELECT count(*)::int AS total FROM board_tasks WHERE workspace_id = $1 AND deleted_at IS NULL AND status <> 'done'", [workspaceId]);
+  return Number(rows[0].total);
+}
+
+export async function listOpenBoardTasks(client: SqlClient, workspaceId: string, limit = 100): Promise<BoardTask[]> {
+  const rows = await client.query(
+    `SELECT ${COLUMNS} FROM board_tasks WHERE workspace_id = $1 AND deleted_at IS NULL AND status <> 'done' ORDER BY created_at DESC, id DESC LIMIT $2`,
+    [workspaceId, limit],
+  );
+  return rows.map(toTask);
+}
+
 export async function insertBoardTask(client: SqlClient, workspaceId: string, id: string, input: BoardTaskInput): Promise<BoardTask> {
   const rows = await client.query(
     `INSERT INTO board_tasks (id, workspace_id, title, assignee, priority, due_date, requires_approval, description, status)

@@ -5,12 +5,13 @@ import { allowedOrigins, readAuthConfig, SESSION_COOKIE, type AuthConfig, type E
 import { parseCookies } from './cookies';
 import { safeEqual } from './crypto';
 import { readSessionToken } from './session';
+import { MCP_MEETING_PATH, verifyMcpMeetingToken } from '../meetings/mcp-auth';
 import { errorResponse } from '../http';
 import { API_SECURITY_HEADERS } from '../security-headers';
 
 export type Principal =
   | { kind: 'user'; email: string; issuedAt: number; expiresAt: number }
-  | { kind: 'machine'; name: 'v2' | 'grok' };
+  | { kind: 'machine'; name: 'v2' | 'grok' | 'mcp-meeting' };
 
 export type RoutePolicy = 'public' | 'authenticated' | 'machine-only' | 'disabled';
 
@@ -94,6 +95,15 @@ export function authorizeApiRequest(request: Request, env: Env, now = new Date()
   const policy = routePolicy(method, url.pathname, config);
   if (policy === 'public') return { ok: true, principal: null, headers };
   if (policy === 'disabled') return deny(404, 'not_found', 'Not found.');
+
+  // The meeting-room MCP endpoint has its own token. Nothing else opens it, and it opens nothing else.
+  if (normalizePath(url.pathname).toLowerCase() === MCP_MEETING_PATH) {
+    if (verifyMcpMeetingToken(request.headers.get('authorization'), env)) {
+      return { ok: true, principal: { kind: 'machine', name: 'mcp-meeting' }, headers };
+    }
+    headers.set('www-authenticate', 'Bearer');
+    return deny(401, 'invalid_token', 'A valid meeting-room MCP bearer token is required.');
+  }
 
   const token = bearerToken(request);
   if (token !== null) {

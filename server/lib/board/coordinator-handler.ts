@@ -9,7 +9,7 @@ import { getSqlClient, type DbAccess } from '../../../services/db/client';
 import { ensureBoardSettingsTable, getBoardSetting, setBoardSetting } from '../../../services/db/board-settings';
 import { isCoordinatorId, normalizeAiId } from '../../../src/board/tasks';
 
-const KEY = 'coordinator';
+export const COORDINATOR_KEY = 'coordinator';
 
 export interface CoordinatorDeps { db?: DbAccess }
 
@@ -35,7 +35,7 @@ export async function handleGetCoordinator(method: string, principal: Principal 
   const c = await client(principal, env, deps);
   if (!c.ok) return c.response;
   try {
-    const row = await getBoardSetting(c.client, DEFAULT_WORKSPACE_ID, KEY);
+    const row = await getBoardSetting(c.client, DEFAULT_WORKSPACE_ID, COORDINATOR_KEY);
     // 舊資料若存成 'tanji'（早期的探吉代號），讀回時視為 'muse'（Muse = 探吉）。
     const stored = row ? normalizeAiId(row.value) : null;
     const coordinator = isCoordinatorId(stored) ? stored : null;
@@ -57,7 +57,7 @@ export async function handleSetCoordinator(request: Request, principal: Principa
   const coordinator = normalizeAiId(value);
   if (!isCoordinatorId(coordinator)) return errorResponse(400, 'invalid_coordinator', '請選擇清單中的 AI 當協調中心主持人。');
   try {
-    const saved = await setBoardSetting(c.client, DEFAULT_WORKSPACE_ID, KEY, coordinator);
+    const saved = await setBoardSetting(c.client, DEFAULT_WORKSPACE_ID, COORDINATOR_KEY, coordinator);
     return jsonResponse(200, { ok: true, data: { coordinator, updatedAt: saved.updatedAt } });
   } catch (error) {
     return dbError(error);
