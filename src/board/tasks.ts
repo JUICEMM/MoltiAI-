@@ -12,6 +12,15 @@ export const TASK_ASSIGNEES = [
 ] as const;
 export type TaskAssignee = (typeof TASK_ASSIGNEES)[number]['id'];
 
+/** 協調中心主持人可選的 AI：七位成員＋「探吉」（Michael 2026-12-23 列出；工作書正式版註明「探吉」一律改為金總經理）。 */
+export const COORDINATOR_OPTIONS = [
+  ...TASK_ASSIGNEES,
+  { id: 'tanji', label: '探吉' },
+] as const;
+export type CoordinatorId = (typeof COORDINATOR_OPTIONS)[number]['id'];
+export const isCoordinatorId = (v: unknown): v is CoordinatorId => typeof v === 'string' && COORDINATOR_OPTIONS.some((c) => c.id === v);
+export const coordinatorLabel = (id: string | null | undefined) => (id ? COORDINATOR_OPTIONS.find((c) => c.id === id)?.label ?? id : '尚未指定');
+
 export const TASK_PRIORITIES = [
   { id: 'high', label: '高' },
   { id: 'medium', label: '中' },
@@ -130,10 +139,11 @@ export function validateTaskPatch(input: unknown): Validation<BoardTaskPatch> {
 }
 
 /** 「複製派工指令」的內容：結構化派工區塊，貼給該 AI 即可。 */
-export function dispatchBlock(task: BoardTask): string {
+export function dispatchBlock(task: BoardTask, coordinator?: string | null): string {
   return [
     '【MoltiAI 派工】',
     '任務編號：' + task.id,
+    ...(coordinator !== undefined ? ['協調中心主持人：' + coordinatorLabel(coordinator)] : []),
     '任務名稱：' + task.title,
     '指派給：' + assigneeLabel(task.assignee),
     '優先順序：' + priorityLabel(task.priority),

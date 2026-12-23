@@ -6,6 +6,7 @@ import { DataSourceNote } from '../components/ui';
 import { AiContactPanel } from './ai-contact';
 import { OutreachPanel } from './outreach';
 import { DispatchPanel } from './dispatch';
+import { CoordinatorPanel, useCoordinator } from './coordinator';
 import { BOARD_AS_OF, BOARD_COLUMNS, BOARD_ITEMS, blockedOnMichael, itemsInColumn, type BoardItem, type BoardLink } from '../board/items';
 
 function ItemLink({ link }: { link: BoardLink }) {
@@ -29,6 +30,7 @@ function BoardCard({ item }: { item: BoardItem }) {
 
 export function BoardPage() {
   const waiting = blockedOnMichael();
+  const coordinator = useCoordinator();
   return (
     <div className="v2Page">
       <PageHeader eyebrow="MOLTIAI 整合看板" title="整合工作看板" description="全部工作放在同一塊看板，依工作排，不依 Agent 排。派工與收回報都由金總經理統一處理。"
@@ -38,7 +40,8 @@ export function BoardPage() {
         <div className="warn"><strong>{waiting.length}</strong><span>件卡在你</span></div>
         {BOARD_COLUMNS.map((column) => <div key={column.id}><strong>{itemsInColumn(column.id).length}</strong><span>{column.label}</span></div>)}
       </section>
-      <DispatchPanel />
+      <CoordinatorPanel ctl={coordinator} />
+      <DispatchPanel coordinator={coordinator.state.status === 'ready' ? coordinator.state.coordinator : undefined} />
       <AiContactPanel />
       <div className="boardColumns" data-testid="board-columns">
         {BOARD_COLUMNS.map((column) => (

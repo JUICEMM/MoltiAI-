@@ -329,3 +329,16 @@ input, textarea, select { color-scheme: dark; background-color: #0b1019; color: 
 .dispatchCardActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
 .dispatchCardActions label { display: inline-flex; align-items: center; gap: 6px; }
 .dispatchConfirm { display: inline-flex; align-items: center; gap: 6px; }
+
+/* 整合看板：協調中心主持人 */
+.coordinator { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; margin: 0 0 16px; display: grid; gap: 10px; }
+.coordinator h2 { margin: 0; font-size: 16px; display: flex; align-items: center; gap: 6px; color: var(--accent-text); }
+.coordinator > p { margin: 0; font-size: 13px; line-height: 1.6; }
+.coordinatorDrop { border: 2px dashed var(--border); border-radius: 12px; padding: 14px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; background: var(--surface-2); font-size: 15px; }
+.coordinatorDrop.over { border-color: var(--accent-text); background: var(--surface-3); }
+.coordinatorDrop strong { color: var(--accent-text); }
+.coordinatorChoices { display: flex; flex-wrap: wrap; gap: 8px; }
+.coordinatorChip { display: inline-flex; align-items: center; gap: 4px; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: grab; }
+.coordinatorChip.active { border-color: var(--accent-text); color: var(--accent-text); }
+.coordinatorSelect { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.coordinatorSelect select { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); font: inherit; }

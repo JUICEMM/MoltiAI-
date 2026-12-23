@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Copy, ExternalLink, Trash2 } from 'lucide-react';
 import { AI_CONTACTS } from '../config/ai-contacts';
 import { ErrorState, LoadingState } from '../components/ui';
+import type { CoordinatorId } from '../board/tasks';
 import {
   TASK_ASSIGNEES,
   TASK_PRIORITIES,
@@ -36,7 +37,7 @@ const fmt = (iso: string) => new Date(iso).toLocaleString('zh-TW', { timeZone: '
 
 const EMPTY_FORM = { title: '', assignee: 'grok' as TaskAssignee, priority: 'medium' as TaskPriority, dueDate: '', requiresApproval: true, description: '' };
 
-export function DispatchPanel() {
+export function DispatchPanel({ coordinator }: { coordinator?: CoordinatorId | null }) {
   const [list, setList] = useState<ListState>({ status: 'loading' });
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
@@ -90,7 +91,7 @@ export function DispatchPanel() {
 
   const copy = async (task: BoardTask) => {
     try {
-      await navigator.clipboard.writeText(dispatchBlock(task));
+      await navigator.clipboard.writeText(dispatchBlock(task, coordinator));
       setCopied(task.id);
     } catch {
       setNotice('無法寫入剪貼簿，請手動複製派工內容。');
