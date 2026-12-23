@@ -1,10 +1,10 @@
 // MCP 會議室（/meeting）：老闆與各 AI 在同一場會議回報進度、提出待拍板事項、關閉時留下結論。
+// 版面固定一個畫面高：電腦左邊會議桌、右邊對話；手機用三個分頁。內容多時只在面板內捲動，不拉長頁面。
 // 只讀寫本站資料庫。「叫 XXX 過來」只準備內容並複製，不會自動喚醒任何 AI。
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Copy, Crown, ExternalLink, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
+import { ChevronDown, Copy, Crown, ExternalLink, Plus, RefreshCw, X } from 'lucide-react';
 import { AI_CONTACTS } from '../config/ai-contacts';
 import { EmptyState, LoadingState } from '../components/ui';
-import { PageHeader } from '../layout';
 import { closeMeeting, createMeeting, fetchRoom, markRead, postMessage, resolveDecision, type ApiResult } from '../meeting/client';
 import {
   ACTIVE_MINUTES, isRecentlyActive, MCP_MEETING_PATH, MEETING_AI_MEMBERS, MEETING_MEMBERS, MEETING_TEXT_MAX, MEETING_TITLE_MAX, MEETING_TOPIC_MAX,
@@ -18,6 +18,8 @@ const REFRESH_MS = 30_000;
 const IDLE_MS = 10 * 60_000;
 
 type Active = NonNullable<MeetingRoomData['active']>;
+type Tab = 'table' | 'thread' | 'decisions';
+type Notice = { ok: boolean; text: string };
 type Act = (action: Promise<ApiResult<unknown>>, done: string) => Promise<boolean>;
 
 function useMeetingRoom() {
@@ -57,47 +59,78 @@ function useMeetingRoom() {
   return { data, error, select, reload: load };
 }
 
+const DESKTOP = '(min-width: 1024px)';
+function useIsDesktop(): boolean {
+  return useSyncExternalStore(
+    (onChange) => { const q = window.matchMedia(DESKTOP); q.addEventListener('change', onChange); return () => q.removeEventListener('change', onChange); },
+    () => window.matchMedia(DESKTOP).matches,
+    () => true,
+  );
+}
+
+/** 彈出視窗：瀏覽器原生 dialog，Esc 可關閉、焦點會留在視窗內。 */
+function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  return (
+    <dialog ref={ref} className="meetModal" aria-label={title} onClose={onClose}>
+      <header><h2>{title}</h2><button type="button" className="iconButton" onClick={onClose} aria-label="關閉視窗"><X size={18} aria-hidden="true" /></button></header>
+      {children}
+    </dialog>
+  );
+}
+
 function Kpis({ data }: { data: MeetingRoomData | null }) {
+  const unread = data?.active?.unread ?? [];
+  const names = data ? unreadLabel(data.active) : '—';
+  // 名單可能很長，前面先寫人數；完整名單在滑鼠提示，每個座位也會標示已讀到哪裡。
   const cards: [label: string, value: string, testId: string, note?: string][] = [
     ['目前議題', data ? data.active?.meeting.title ?? '沒有進行中的會議' : '—', 'kpi-topic'],
     ['待老闆拍板', data ? data.pendingDecisions + ' 件' : '—', 'kpi-decisions', '全部會議合計'],
     ['未完成任務', data && data.openTasks !== null ? data.openTasks + ' 件' : '—', 'kpi-tasks', data && data.openTasks === null ? '派工單讀不到' : '看板派工單'],
     ['成員', MEETING_MEMBERS.length + ' 人', 'kpi-members'],
-    ['還沒讀到最新', data ? unreadLabel(data.active) : '—', 'kpi-unread'],
+    ['還沒讀到最新', unread.length > 0 ? unread.length + ' 人：' + names : names, 'kpi-unread'],
   ];
   return (
     <dl className="meetKpis" data-testid="meeting-kpis">
       {cards.map(([label, value, testId, note]) => (
-        <div key={testId} className="meetKpi" data-testid={testId}><dt>{label}</dt><dd>{value}</dd>{note && <small>{note}</small>}</div>
+        <div key={testId} className="meetKpi" data-testid={testId} title={label + '：' + value + (note ? '（' + note + '）' : '')}><dt>{label}</dt><dd>{value}</dd></div>
       ))}
     </dl>
   );
 }
 
 function MeetingBar({ data, onSelect }: { data: MeetingRoomData; onSelect: (id: string) => void }) {
+  const menu = useRef<HTMLDetailsElement>(null);
   const current = data.active?.meeting;
   const others = data.meetings.filter((m) => m.id !== current?.id);
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => { if (menu.current && !menu.current.contains(e.target as Node)) menu.current.open = false; };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, []);
+  const choose = (id: string) => { if (menu.current) menu.current.open = false; onSelect(id); };
   return (
-    <section className="meetBar" aria-label="選擇會議">
-      {current && <span className="meetPill" data-testid="active-meeting">{current.title}（{current.messageCount}）{current.status === 'closed' && '｜已關閉'}</span>}
+    <div className="meetBar">
+      {current && <span className="meetPill" title={current.title} data-testid="active-meeting"><span>{current.title}</span>（{current.messageCount}）{current.status === 'closed' && '｜已關閉'}</span>}
       {others.length > 0 && (
-        <details>
-          <summary data-testid="other-meetings">其他會議（{others.length} 場，點開看）</summary>
+        <details ref={menu}>
+          <summary data-testid="other-meetings">其他會議（{others.length}）<ChevronDown size={14} aria-hidden="true" /></summary>
           <ul>
             {others.map((m) => (
               <li key={m.id}>
-                <button type="button" className="secondaryButton" onClick={() => onSelect(m.id)}>
+                <button type="button" className="secondaryButton" onClick={() => choose(m.id)}>
                   <span className={m.status === 'open' ? 'meetTag open' : 'meetTag'}>{m.status === 'open' ? '進行中' : '已關閉'}</span>
                   <span>{m.title}（{m.messageCount}）</span>
                   <small>{taipeiTime(m.createdAt)}</small>
+                  {m.conclusion && <small>結論：{truncate(m.conclusion, 60)}</small>}
                 </button>
-                {m.conclusion && <p>結論：{truncate(m.conclusion, 120)}</p>}
               </li>
             ))}
           </ul>
         </details>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -114,19 +147,20 @@ function Seat({ member, active, data }: { member: MeetingMember; active: Active;
   const receipt = active.receipts.find((r) => r.memberId === member.id);
   const last = active.messages.filter((m) => m.senderId === member.id).at(-1);
   const on = isRecentlyActive(receipt?.lastActiveAt, data.serverTime);
+  const activity = '最近活動：' + (receipt ? taipeiTime(receipt.lastActiveAt) + '（台北時間）' : '這場還沒有');
   return (
-    <li className="meetSeat" data-testid={'seat-' + member.id}>
-      <div className="meetSeatTop">
-        <Avatar member={member} on={on} />
-        <div>
-          <strong>{member.name}</strong>
-          <small>{member.role}</small>
-        </div>
+    <li className="meetSeat" data-testid={'seat-' + member.id} title={member.name + '｜' + member.role + '\n' + activity}>
+      <Avatar member={member} on={on} />
+      <div>
+        <strong>{member.id === 'boss' ? member.name : member.shortName}</strong>
+        {data.coordinator.id === member.id
+          ? <span className="meetHost" title="協調中心主持人"><Crown size={11} aria-hidden="true" /><span>主持人</span></span>
+          : <small className="meetRole">{member.role}</small>}
+        <small className={receipt?.lastReadSeq ? 'meetRead' : undefined}>
+          {receipt?.lastReadSeq ? '已讀 #' + receipt.lastReadSeq : '尚未讀'}{receipt && <span className="meetWhen">・{taipeiTime(receipt.lastActiveAt).slice(5)}</span>}
+        </small>
       </div>
-      {data.coordinator.id === member.id && <span className="meetHost"><Crown size={12} aria-hidden="true" />協調中心主持人</span>}
-      <small>最近活動：{receipt ? taipeiTime(receipt.lastActiveAt) : '這場還沒有'}</small>
-      <small className={receipt?.lastReadSeq ? 'meetRead' : undefined}>{receipt?.lastReadSeq ? '已讀至 #' + receipt.lastReadSeq : '尚未讀這場'}</small>
-      {last && <p className="meetBubble">#{last.seq} {truncate(last.content, 48)}</p>}
+      <p className={last ? 'meetBubble' : 'meetBubble none'} title={last && truncate(last.content, 300)}>{last ? '#' + last.seq + ' ' + truncate(last.content, 60) : '還沒發言'}</p>
     </li>
   );
 }
@@ -136,21 +170,22 @@ function OvalTable({ data, active }: { data: MeetingRoomData; active: Active }) 
   const seats = (from: number, to?: number) => MEETING_MEMBERS.slice(from, to).map((m) => <Seat key={m.id} member={m} active={active} data={data} />);
   // 上排 3 位、左右各 1 位、其餘坐下排；名單增減時下排自動換行。
   return (
-    <section className="meetRoom" aria-label="會議桌" data-testid="meeting-table">
+    <div className="meetRoom" role="group" aria-label="會議桌" data-testid="meeting-table" title={'綠點代表 ' + ACTIVE_MINUTES + ' 分鐘內有發言或標已讀'}>
       <ul className="meetRow">{seats(0, 3)}</ul>
       <div className="meetMiddle">
         <ul className="meetSide">{seats(3, 4)}</ul>
         <div className="meetOval">
           <span className={meeting.status === 'open' ? 'meetTag open' : 'meetTag'}>{meeting.status === 'open' ? '進行中' : '已關閉'}</span>
-          <h2>{meeting.title}</h2>
-          <p>{meeting.topic || '（沒有填議題）'}</p>
-          {meeting.conclusion && <p className="meetConclusion" data-testid="conclusion-banner"><strong>結論</strong>{meeting.conclusion}</p>}
+          <h2 title={meeting.title}>{meeting.title}</h2>
+          {meeting.conclusion
+            ? <p className="meetConclusion" title={meeting.conclusion} data-testid="conclusion-banner"><strong>結論</strong>{meeting.conclusion}</p>
+            : <p title={meeting.topic}>{meeting.topic || '（沒有填議題）'}</p>}
         </div>
         <ul className="meetSide">{seats(4, 5)}</ul>
       </div>
       <ul className="meetRow">{seats(5)}</ul>
-      <p className="meetLegend">綠點：{ACTIVE_MINUTES} 分鐘內有發言或標已讀。時間都是台北時間。{!data.coordinator.available && '協調中心主持人設定目前讀不到。'}</p>
-    </section>
+      {!data.coordinator.available && <p className="meetLegend">協調中心主持人設定目前讀不到。</p>}
+    </div>
   );
 }
 
@@ -166,31 +201,29 @@ function SummonBar({ data, active }: { data: MeetingRoomData; active: Active }) 
   const member = target ? memberById(target) : null;
   const contact = AI_CONTACTS.find((c) => c.id === target);
   return (
-    <section className="meetCard" aria-label="叫成員進場">
-      <div className="meetSummon">
-        {MEETING_AI_MEMBERS.map((m) => (
-          <button key={m.id} type="button" className="secondaryButton" aria-pressed={target === m.id} onClick={() => { setTarget(m.id); void copy(m); }} data-testid={'summon-' + m.id}>
-            🔔 叫{/^[A-Z]/.test(m.shortName) ? ' ' + m.shortName + ' ' : m.shortName}過來
-          </button>
-        ))}
-      </div>
+    <div className="meetSummon" role="group" aria-label="叫成員進場">
+      {MEETING_AI_MEMBERS.map((m) => (
+        <button key={m.id} type="button" className="secondaryButton" aria-label={'叫' + m.shortName + '過來'} onClick={() => { setCopied(null); setTarget(m.id); void copy(m); }} data-testid={'summon-' + m.id}>
+          🔔叫{m.id === 'muse' ? '探吉' : m.shortName}<span className="meetWide">過來</span>
+        </button>
+      ))}
       {member && target && (
-        <div className="meetSummonPanel" data-testid="summon-panel">
-          <strong>請 {member.name} 進場</strong>
-          <p>{summonNote(target)}</p>
-          <p role="status">
-            {copied === 'yes' && '進場內容已複製。系統沒有自動喚醒對方，要由你貼給它。'}
-            {copied === 'failed' && '瀏覽器不讓網頁複製，請長按下面的內容自行複製。'}
-          </p>
-          <textarea readOnly rows={8} value={promptFor(member)} aria-label="進場內容" onFocus={(e) => e.currentTarget.select()} />
-          <div className="buttonRow">
-            <button type="button" className="primary" onClick={() => void copy(member)}><Copy size={14} aria-hidden="true" />再複製一次</button>
-            {contact && <a className="secondaryButton" href={contact.url} target={contact.internal ? undefined : '_blank'} rel="noreferrer"><ExternalLink size={14} aria-hidden="true" />開啟 {member.shortName}</a>}
-            <button type="button" className="secondaryButton" onClick={() => setTarget(null)}>收起</button>
+        <Modal title={'請 ' + member.name + ' 過來'} onClose={() => setTarget(null)}>
+          <div className="meetSummonPanel" data-testid="summon-panel">
+            <p role="status">
+              {copied === 'yes' && '進場內容已複製。系統沒有自動喚醒對方，要由你貼給它。'}
+              {copied === 'failed' && '瀏覽器不讓網頁複製，請長按下面的內容自行複製。'}
+            </p>
+            <p className="muted">{summonNote(target)}</p>
+            <textarea readOnly rows={8} value={promptFor(member)} aria-label="進場內容" onFocus={(e) => e.currentTarget.select()} />
+            <div className="buttonRow">
+              <button type="button" className="primary meetBlue" onClick={() => void copy(member)}><Copy size={14} aria-hidden="true" />再複製一次</button>
+              {contact && <a className="secondaryButton" href={contact.url} target={contact.internal ? undefined : '_blank'} rel="noreferrer"><ExternalLink size={14} aria-hidden="true" />開啟 {member.shortName}</a>}
+            </div>
           </div>
-        </div>
+        </Modal>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -204,10 +237,11 @@ function CloseForm({ meeting, busy, act }: { meeting: Meeting; busy: boolean; ac
     await act(closeMeeting(meeting.id, conclusion), '會議已關閉，結論已放進決議框。');
   };
   return (
-    <form className="meetForm" onSubmit={(e) => void submit(e)}>
-      <input value={conclusion} onChange={(e) => setConclusion(e.target.value)} maxLength={MEETING_TEXT_MAX} placeholder="會議結論（關閉會議必填，會同步進決議框）" aria-label="會議結論" aria-invalid={problem !== ''} data-testid="conclusion-input" />
-      <button type="submit" className="secondaryButton" disabled={busy} data-testid="close-meeting">關閉這場會議</button>
+    <form className="meetForm" noValidate onSubmit={(e) => void submit(e)}>
+      <p className="muted">會議：{meeting.title}</p>
+      <textarea rows={4} autoFocus value={conclusion} onChange={(e) => setConclusion(e.target.value)} maxLength={MEETING_TEXT_MAX} placeholder="會議結論（關閉會議必填，會同步進決議框）" aria-label="會議結論" aria-invalid={problem !== ''} data-testid="conclusion-input" />
       {problem && <p className="dispatchError" role="alert">{problem}</p>}
+      <button type="submit" className="primary meetBlue" disabled={busy} data-testid="close-meeting">關閉這場會議</button>
     </form>
   );
 }
@@ -217,26 +251,28 @@ function NewMeetingForm({ busy, onCreate }: { busy: boolean; onCreate: (title: s
   const [topic, setTopic] = useState('');
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (await onCreate(title, topic)) { setTitle(''); setTopic(''); }
+    await onCreate(title, topic);
   };
   return (
-    <form className="meetForm three" onSubmit={(e) => void submit(e)}>
-      <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={MEETING_TITLE_MAX} placeholder="新會議標題" aria-label="新會議標題" data-testid="new-title" />
+    <form className="meetForm" onSubmit={(e) => void submit(e)}>
+      <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} maxLength={MEETING_TITLE_MAX} placeholder="新會議標題" aria-label="新會議標題" data-testid="new-title" />
       <input value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={MEETING_TOPIC_MAX} placeholder="議題（可留空）" aria-label="議題（可留空）" data-testid="new-topic" />
       <button type="submit" className="primary meetBlue" disabled={busy || !title.trim()} data-testid="create-meeting">開新會議</button>
     </form>
   );
 }
 
-function DecisionLog({ meetings, onSelect }: { meetings: Meeting[]; onSelect: (id: string) => void }) {
-  const closed = meetings.filter((m) => m.status === 'closed').sort((a, b) => (b.closedAt ?? '').localeCompare(a.closedAt ?? ''));
-  const stillPending = meetings.filter((m) => m.pendingDecisions > 0);
+function Decisions({ data, busy, act, onSelect, hidden }: { data: MeetingRoomData; busy: boolean; act: Act; onSelect: (id: string) => void; hidden: boolean }) {
+  const pending = data.active?.messages.filter((m) => m.needsDecision && !m.decisionResolved) ?? [];
+  const elsewhere = data.meetings.filter((m) => m.pendingDecisions > 0 && m.id !== data.active?.meeting.id);
+  const closed = data.meetings.filter((m) => m.status === 'closed').sort((a, b) => (b.closedAt ?? '').localeCompare(a.closedAt ?? ''));
   return (
-    <section className="meetCard" aria-labelledby="decision-title" data-testid="decision-log">
-      <h2 id="decision-title">決議框</h2>
-      {stillPending.length > 0 && (
-        <p>還有待拍板：{stillPending.map((m) => <button key={m.id} type="button" className="linkButton" onClick={() => onSelect(m.id)}>{m.title}（{m.pendingDecisions} 件）</button>)}</p>
-      )}
+    <section className="meetPanel meetScroll" role="tabpanel" aria-label="決議框" hidden={hidden} data-testid="decision-log">
+      <h3>待老闆拍板</h3>
+      {pending.length > 0 && <ol className="meetThread">{pending.map((m) => <Message key={m.id} message={m} busy={busy} act={act} />)}</ol>}
+      {elsewhere.length > 0 && <p>其他會議還有：{elsewhere.map((m) => <button key={m.id} type="button" className="linkButton" onClick={() => onSelect(m.id)}>{m.title}（{m.pendingDecisions} 件）</button>)}</p>}
+      {data.pendingDecisions === 0 && <p className="muted">目前沒有待拍板的事。</p>}
+      <h3>會議結論</h3>
       {closed.length === 0
         ? <p className="muted">還沒有決議。關閉會議時填的結論會出現在這裡。</p>
         : (
@@ -257,10 +293,10 @@ function DecisionLog({ meetings, onSelect }: { meetings: Meeting[]; onSelect: (i
 function Message({ message, busy, act }: { message: MeetingMessage; busy: boolean; act: Act }) {
   const resolved = message.decisionResolved;
   return (
-    <li className={message.senderId === 'boss' ? 'meetMsg mine' : 'meetMsg'} data-testid={'message-' + message.seq}>
+    <li className={message.senderId === 'boss' ? 'meetMsg mine' : 'meetMsg'} title={message.roleLabel} data-testid={'message-' + message.seq}>
       <Avatar member={memberById(message.senderId)} />
       <div>
-        <p className="meetMsgHead"><span>#{message.seq}</span><strong>{message.senderName}</strong><small>{message.roleLabel}</small><time dateTime={message.createdAt}>{taipeiTime(message.createdAt)}</time></p>
+        <p className="meetMsgHead"><span>#{message.seq}</span><strong>{message.senderName}</strong>{message.roleLabel.endsWith('老闆代貼') && <small>老闆代貼</small>}<time dateTime={message.createdAt} title={taipeiTime(message.createdAt) + '（台北時間）'}>{taipeiTime(message.createdAt).slice(5)}</time></p>
         <p className="meetMsgBody">{message.content}</p>
         {message.needsDecision && (
           <p className="meetDecision">
@@ -275,37 +311,43 @@ function Message({ message, busy, act }: { message: MeetingMessage; busy: boolea
   );
 }
 
-function Composer({ meeting, busy, act }: { meeting: Meeting; busy: boolean; act: Act }) {
+function Composer({ meeting, busy, act, onSent }: { meeting: Meeting; busy: boolean; act: Act; onSent: () => void }) {
   const [content, setContent] = useState('');
   const [needsDecision, setNeedsDecision] = useState(false);
   const [senderId, setSenderId] = useState('boss');
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (await act(postMessage(meeting.id, { content, needsDecision, senderId }), '已送出。')) { setContent(''); setNeedsDecision(false); setSenderId('boss'); }
+    if (await act(postMessage(meeting.id, { content, needsDecision, senderId }), '已送出。')) { setContent(''); setNeedsDecision(false); setSenderId('boss'); onSent(); }
   };
   return (
     <form className="meetComposer" onSubmit={(e) => void submit(e)}>
-      <label>
-        <span>發言身分</span>
-        <select value={senderId} onChange={(e) => setSenderId(e.target.value)} data-testid="sender-select">
-          {MEETING_MEMBERS.map((m) => <option key={m.id} value={m.id}>{m.id === 'boss' ? m.name : '代貼 ' + m.name + ' 的回覆'}</option>)}
-        </select>
-      </label>
-      {/* 送出期間鎖住輸入，免得成功後清空時把剛打的字一起清掉。 */}
-      <textarea rows={3} readOnly={busy} value={content} onChange={(e) => setContent(e.target.value)} maxLength={MEETING_TEXT_MAX} placeholder="輸入要說的話或回報內容" aria-label="發言內容" data-testid="message-input" />
       <div className="meetComposerRow">
+        <select value={senderId} onChange={(e) => setSenderId(e.target.value)} aria-label="發言身分" data-testid="sender-select">
+          {MEETING_MEMBERS.map((m) => <option key={m.id} value={m.id}>{m.id === 'boss' ? m.name : '代貼 ' + m.shortName + ' 的回覆'}</option>)}
+        </select>
         <label className="meetCheck"><input type="checkbox" checked={needsDecision} onChange={(e) => setNeedsDecision(e.target.checked)} data-testid="needs-decision" />標記為待拍板</label>
+      </div>
+      <div className="meetComposerRow">
+        {/* 送出期間鎖住輸入，免得成功後清空時把剛打的字一起清掉。 */}
+        <textarea rows={2} readOnly={busy} value={content} onChange={(e) => setContent(e.target.value)} maxLength={MEETING_TEXT_MAX} placeholder="輸入要說的話或回報內容" aria-label="發言內容" data-testid="message-input" />
         <button type="submit" className="primary meetBlue" disabled={busy || !content.trim()} data-testid="send-message">送出</button>
       </div>
     </form>
   );
 }
 
-function Thread({ active, busy, act, reload }: { active: Active; busy: boolean; act: Act; reload: () => Promise<void> }) {
+function Thread({ active, busy, act, reload, hidden }: { active: Active; busy: boolean; act: Act; reload: () => Promise<void>; hidden: boolean }) {
   const { meeting, messages, receipts } = active;
+  const list = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
+  /** 使用者往上翻舊訊息時為 true，這時有新發言也不搶捲動位置。 */
+  const [away, setAway] = useState(false);
   const bossRead = receipts.find((r) => r.memberId === 'boss')?.lastReadSeq ?? 0;
   const latestSeq = messages.at(-1)?.seq ?? 0;
+
+  useEffect(() => {
+    if (!hidden && !away && list.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [hidden, away, latestSeq]);
 
   // 最後一則真的捲到畫面上才算老闆已讀。
   useEffect(() => {
@@ -320,22 +362,35 @@ function Thread({ active, busy, act, reload }: { active: Active; busy: boolean; 
   }, [meeting.id, latestSeq, bossRead, reload]);
 
   return (
-    <section className="meetCard" aria-labelledby="thread-title" data-testid="meeting-thread">
-      <h2 id="thread-title">💬 對話</h2>
-      {meeting.messageCount > messages.length && <p className="muted">這場發言較多，只顯示最新 {MESSAGE_PAGE_SIZE} 則。</p>}
-      {messages.length === 0
-        ? <p className="muted">還沒有發言。你可以先說明今天要討論什麼，再叫 AI 過來。</p>
-        : <ol className="meetThread">{messages.map((m) => <Message key={m.id} message={m} busy={busy} act={act} />)}</ol>}
-      <div ref={end} />
-      {meeting.status === 'open' ? <Composer key={meeting.id} meeting={meeting} busy={busy} act={act} /> : <p className="muted">這場會議已經關閉，不能再發言。待拍板的事仍可以拍板。</p>}
+    <section className="meetPanel" role="tabpanel" aria-label="對話" hidden={hidden} data-testid="meeting-thread">
+      <div className="meetScroll" ref={list} tabIndex={0} aria-label="發言列表" onScroll={(e) => { const el = e.currentTarget; setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 40); }}>
+        {meeting.messageCount > messages.length && <p className="muted">這場發言較多，只顯示最新 {MESSAGE_PAGE_SIZE} 則。</p>}
+        {messages.length === 0
+          ? <p className="muted">還沒有發言。你可以先說明今天要討論什麼，再叫 AI 過來。</p>
+          : <ol className="meetThread">{messages.map((m) => <Message key={m.id} message={m} busy={busy} act={act} />)}</ol>}
+        <div ref={end} className="meetEnd" />
+      </div>
+      {away && <button type="button" className="secondaryButton meetJump" onClick={() => setAway(false)}>看最新發言 ↓</button>}
+      {meeting.status === 'open' ? <Composer meeting={meeting} busy={busy} act={act} onSent={() => setAway(false)} /> : <p className="muted meetClosed">這場會議已經關閉，不能再發言。待拍板的事仍可以拍板。</p>}
     </section>
   );
 }
 
 export function MeetingPage() {
   const { data, error, select, reload } = useMeetingRoom();
+  const desktop = useIsDesktop();
+  const [chosenTab, setTab] = useState<Tab>('table');
+  const [dialog, setDialog] = useState<'new' | 'close' | null>(null);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  // 電腦版左邊固定是會議桌，右邊只在對話與決議之間切換。
+  const tab: Tab = desktop && chosenTab === 'table' ? 'thread' : chosenTab;
+
+  useEffect(() => {
+    if (!notice?.ok) return;
+    const timer = window.setTimeout(() => setNotice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   const act: Act = async (action, done) => {
     setBusy(true);
@@ -353,48 +408,69 @@ export function MeetingPage() {
     const result = await createMeeting(title, topic);
     setBusy(false);
     setNotice(result.ok ? { ok: true, text: '新會議已開始。' } : { ok: false, text: result.message });
-    if (result.ok) select(result.data.meeting.id);
+    if (result.ok) { select(result.data.meeting.id); setDialog(null); }
     return result.ok;
   };
   // 關閉後停在同一場，讓結論留在畫面上。
-  const actOnMeeting = (id: string): Act => (action, done) => { select(id); return act(action, done); };
+  const actClose = (id: string): Act => async (action, done) => {
+    select(id);
+    const ok = await act(action, done);
+    if (ok) setDialog(null);
+    return ok;
+  };
+  const openDialog = (which: 'new' | 'close') => { setNotice(null); setDialog(which); };
+  const openMeeting = (id: string) => { select(id); setTab('thread'); };
 
   const active = data?.active ?? null;
-  let body: ReactNode;
-  if (!data) body = error ? null : <LoadingState label="正在讀取會議室…" />;
-  else {
-    body = (
-      <>
-        <MeetingBar data={data} onSelect={select} />
-        {active
-          ? <><OvalTable data={data} active={active} /><SummonBar key={active.meeting.id} data={data} active={active} /></>
-          : <EmptyState title="目前沒有進行中的會議">在下面填標題，就能開新會議。</EmptyState>}
-        <section className="meetCard" aria-label="關閉或開新會議">
-          {active?.meeting.status === 'open' && <CloseForm key={active.meeting.id} meeting={active.meeting} busy={busy} act={actOnMeeting(active.meeting.id)} />}
-          <NewMeetingForm busy={busy} onCreate={create} />
-        </section>
-        {active && <Thread active={active} busy={busy} act={act} reload={reload} />}
-        <DecisionLog meetings={data.meetings} onSelect={select} />
-      </>
-    );
-  }
+  const canClose = active?.meeting.status === 'open';
+  const tabs: [id: Tab, label: string, badge?: number][] = [
+    ...(desktop ? [] : [['table', '🪑 圓桌與叫人'] as [Tab, string]]),
+    ['thread', '💬 對話' + (active ? '（' + active.meeting.messageCount + '）' : '')],
+    ['decisions', '📋 決議框' + (data ? '（' + data.meetings.filter((m) => m.status === 'closed').length + '）' : ''), data?.pendingDecisions],
+  ];
+  const problem = notice && !notice.ok && <p className="dispatchError" role="alert">{notice.text}</p>;
 
   return (
-    <main className="v2Page meetPage">
-      <PageHeader
-        eyebrow="MEETING ROOM"
-        title="🏛️ MCP 會議室"
-        description="老闆拍板・AI 主持・大家一起開會"
-        actions={<button type="button" className="secondaryButton" onClick={() => void reload()} data-testid="reload-meeting"><RefreshCw size={16} aria-hidden="true" />重新整理</button>}
-      />
+    <main className="meetPage">
+      <header className="meetTop">
+        <h1 title="老闆拍板・AI 主持・大家一起開會">🏛️ MCP 會議室</h1>
+        {data && <MeetingBar data={data} onSelect={select} />}
+        <div className="meetActions">
+          <button type="button" className="primary meetBlue" onClick={() => openDialog('new')} data-testid="open-new"><Plus size={16} aria-hidden="true" />開新會議</button>
+          <button type="button" className="secondaryButton" disabled={!canClose} onClick={() => openDialog('close')} data-testid="open-close">關閉會議</button>
+          <button type="button" className="secondaryButton" onClick={() => void reload()} aria-label="重新整理" data-testid="reload-meeting"><RefreshCw size={16} aria-hidden="true" /><span>重新整理</span></button>
+        </div>
+      </header>
       {error && (
         <p className="meetNotice bad" role="alert" data-testid="meeting-error">
           {data ? '更新失敗，下面是 ' + taipeiTime(data.serverTime) + '（台北時間）的資料：' : '讀不到會議室：'}{error}
         </p>
       )}
       <Kpis data={data} />
-      {body}
-      {notice && <p className={notice.ok ? 'meetNotice toast' : 'meetNotice bad toast'} role={notice.ok ? 'status' : 'alert'} data-testid="meeting-notice">{notice.text}<button type="button" className="linkButton" onClick={() => setNotice(null)}>關閉</button></p>}
+      {!data && !error && <LoadingState label="正在讀取會議室…" />}
+      {data && (
+        <div className="meetWork">
+          <div className="meetTabs" role="tablist" aria-label="會議室分頁">
+            {tabs.map(([id, label, badge]) => (
+              <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} data-testid={'tab-' + id}>
+                {label}{badge ? <b title={badge + ' 件待老闆拍板'}>{badge}<span className="meetSr"> 件待拍板</span></b> : null}
+              </button>
+            ))}
+          </div>
+          <section className="meetLeft" aria-label="圓桌與叫人" hidden={!desktop && tab !== 'table'}>
+            {active
+              ? <><OvalTable data={data} active={active} /><SummonBar key={active.meeting.id} data={data} active={active} /></>
+              : <EmptyState title="目前沒有進行中的會議">按上面的「開新會議」就能開始。</EmptyState>}
+          </section>
+          {active
+            ? <Thread key={active.meeting.id} active={active} busy={busy} act={act} reload={reload} hidden={tab !== 'thread'} />
+            : <section className="meetPanel" role="tabpanel" aria-label="對話" hidden={tab !== 'thread'}><p className="muted meetClosed">開會後，對話會出現在這裡。</p></section>}
+          <Decisions data={data} busy={busy} act={act} onSelect={openMeeting} hidden={tab !== 'decisions'} />
+        </div>
+      )}
+      {dialog === 'new' && <Modal title="開新會議" onClose={() => setDialog(null)}><NewMeetingForm busy={busy} onCreate={create} />{problem}</Modal>}
+      {dialog === 'close' && active && canClose && <Modal title="關閉會議" onClose={() => setDialog(null)}><CloseForm meeting={active.meeting} busy={busy} act={actClose(active.meeting.id)} />{problem}</Modal>}
+      {notice && !dialog && <p className={notice.ok ? 'meetNotice toast' : 'meetNotice bad toast'} role={notice.ok ? 'status' : 'alert'} data-testid="meeting-notice">{notice.text}<button type="button" className="linkButton" onClick={() => setNotice(null)}>知道了</button></p>}
     </main>
   );
 }

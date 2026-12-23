@@ -1,47 +1,76 @@
-/* MCP 會議室。沿用 theme.css 的色票；桌面版圍著橢圓桌坐，手機版桌子在上、成員兩欄。 */
-.meetPage small { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+/* MCP 會議室：整頁固定一個畫面高，只有面板內會捲動。電腦左右兩欄；1023px 以下改成三個分頁。沿用 theme.css 色票。 */
+.meetPage { height: 100vh; height: 100dvh; min-height: 640px; box-sizing: border-box; padding: 12px 20px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.meetPage [hidden] { display: none !important; }
+.meetPage small { font-size: 12px; color: var(--text-muted); }
 .meetPage ul, .meetPage ol { list-style: none; margin: 0; padding: 0; }
-.meetPage p { margin: 0; line-height: 1.6; }
-.meetPage input:not([type="checkbox"]), .meetPage textarea, .meetPage select { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; font: inherit; font-size: 16px; /* 16px 以下 iPhone 會自動放大畫面 */ }
+.meetPage p, .meetPage h1, .meetPage h2, .meetPage h3 { margin: 0; }
+.meetPage p { line-height: 1.5; }
+.meetPage input:not([type="checkbox"]), .meetPage textarea, .meetPage select { box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; font: inherit; font-size: 16px; /* 16px 以下 iPhone 會自動放大畫面 */ min-width: 0; }
+.meetPage textarea { width: 100%; resize: none; }
 .meetPage .primary.meetBlue { background: #1d5fd1; }
 .meetPage button:disabled { opacity: .5; cursor: not-allowed; }
+.meetPage .linkButton { padding: 0 4px; font-weight: 700; text-decoration: underline; text-align: left; overflow-wrap: anywhere; }
+.meetSr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-.meetKpis { display: grid; grid-template-columns: 1.6fr repeat(3, 1fr) 1.6fr; gap: 10px; margin: 0; }
-.meetKpi { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; min-width: 0; }
-.meetKpi dt { font-size: 12px; color: var(--text-muted); }
-.meetKpi dd { margin: 4px 0 0; font-weight: 700; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
-
-.meetBar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; }
-.meetPill { background: #1d5fd1; color: #fff; border-radius: 22px; padding: 10px 16px; font-weight: 700; overflow-wrap: anywhere; }
-.meetBar details { flex: 1 1 260px; min-width: 0; }
-.meetBar summary { min-height: var(--tap); display: list-item; padding: 10px 4px; box-sizing: border-box; cursor: pointer; color: var(--text-muted); }
-.meetBar li { margin-top: 8px; }
-.meetBar li button { width: 100%; height: auto; padding: 8px 12px; justify-content: flex-start; flex-wrap: wrap; text-align: left; overflow-wrap: anywhere; }
-.meetBar li p { padding: 6px 12px 0; font-size: 13px; color: var(--text-muted); overflow-wrap: anywhere; }
-.meetTag { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--surface-3); color: var(--text-muted); white-space: nowrap; }
+/* ---------- 頂列與摘要 ---------- */
+.meetTop { display: flex; align-items: center; gap: 12px; position: relative; }
+.meetTop h1 { font-size: 22px; white-space: nowrap; }
+.meetBar { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+.meetPill { display: inline-flex; min-width: 0; background: #1d5fd1; color: #fff; border-radius: 999px; padding: 6px 14px; font-weight: 700; font-size: 14px; white-space: nowrap; }
+.meetPill > span { overflow: hidden; text-overflow: ellipsis; }
+.meetBar details { flex: none; }
+.meetBar summary { list-style: none; display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 6px; font-size: 14px; color: var(--text-muted); cursor: pointer; white-space: nowrap; }
+.meetBar summary::-webkit-details-marker { display: none; }
+.meetBar details > ul { position: absolute; z-index: 15; top: calc(100% + 4px); left: 0; width: min(460px, 100%); max-height: 60vh; overflow-y: auto; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 8px; box-sizing: border-box; box-shadow: 0 12px 32px rgba(0, 0, 0, .5); display: grid; gap: 6px; }
+.meetBar li button { width: 100%; height: auto; padding: 8px 10px; justify-content: flex-start; flex-wrap: wrap; gap: 4px 8px; text-align: left; overflow-wrap: anywhere; }
+.meetActions { display: flex; gap: 8px; margin-left: auto; }
+.meetActions button { white-space: nowrap; }
+.meetKpis { display: grid; grid-template-columns: 1.3fr auto auto auto 1.7fr; gap: 8px; margin: 0; }
+.meetKpi { display: flex; align-items: baseline; gap: 8px; min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 7px 12px; white-space: nowrap; }
+.meetKpi dt { font-size: 12px; color: var(--text-muted); flex: none; }
+.meetKpi dd { margin: 0; font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+.meetTag { flex: none; display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--surface-3); color: var(--text-muted); white-space: nowrap; }
 .meetTag.open { background: #12351f; color: var(--success); }
 .meetTag.wait { background: #3d2c10; color: var(--warning); }
 
-.meetRoom { background: #111a2b; border: 1px solid var(--border); border-radius: 18px; padding: 20px; display: grid; gap: 16px; }
-.meetRow { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
-.meetRow .meetSeat { flex: 0 1 250px; }
-.meetMiddle { display: grid; grid-template-columns: minmax(150px, 210px) minmax(0, 1fr) minmax(150px, 210px); gap: 16px; align-items: center; }
-.meetOval { min-height: 220px; border-radius: 50%; border: 8px solid #7a5526; background: radial-gradient(ellipse at center, #b98a45 0%, #94672d 62%, #7d5524 100%); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; padding: 34px 15%; box-sizing: border-box; box-shadow: inset 0 0 40px rgba(40, 22, 4, .55); text-shadow: 0 1px 3px rgba(30, 16, 2, .9); overflow-wrap: anywhere; }
-.meetOval > * { max-width: 100%; }
+/* ---------- 工作區 ---------- */
+.meetWork { flex: 1; min-height: 0; max-height: 800px; display: grid; grid-template-columns: minmax(0, 56fr) minmax(0, 44fr); grid-template-rows: auto minmax(0, 1fr); column-gap: 12px; }
+.meetLeft { grid-column: 1; grid-row: 1 / -1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.meetTabs { grid-column: 2; display: flex; background: var(--surface); border: 1px solid var(--border); border-bottom: 0; border-radius: 14px 14px 0 0; }
+.meetTabs button { flex: 1; min-width: 0; padding: 0 4px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--text-muted); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.meetTabs button[aria-selected="true"] { color: var(--text); border-bottom-color: #4d8bf0; }
+.meetTabs b { position: relative; margin-left: 4px; padding: 1px 7px; border-radius: 999px; background: var(--warning); color: #201400; font-size: 12px; }
+.meetPanel { grid-column: 2; min-height: 0; min-width: 0; display: flex; flex-direction: column; position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 0 0 14px 14px; }
+.meetScroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px; }
+.meetPanel.meetScroll { gap: 10px; }
+.meetPanel h3 { font-size: 14px; color: var(--text-muted); }
+
+/* ---------- 會議桌 ---------- */
+.meetRoom { flex: 1; min-height: 0; background: #111a2b; border: 1px solid var(--border); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
+.meetRow { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.meetRow .meetSeat { flex: 1 1 0; max-width: 240px; }
+/* 橢圓桌橫跨整列，左右兩位疊在桌子兩端。 */
+.meetMiddle { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: center; }
+.meetSide { grid-row: 1; grid-column: 1; z-index: 1; }
+.meetOval ~ .meetSide { grid-column: 3; }
+.meetOval { grid-row: 1; grid-column: 1 / -1; height: 100%; max-height: 240px; min-height: 130px; border-radius: 50%; border: 7px solid #7a5526; background: radial-gradient(ellipse at center, #a87c3a 0%, #8c6129 62%, #75501f 100%); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 12px 34.5%; box-sizing: border-box; box-shadow: inset 0 0 40px rgba(40, 22, 4, .55); text-shadow: 0 1px 3px rgba(30, 16, 2, .9); overflow-wrap: anywhere; overflow: hidden; }
 .meetOval .meetTag { text-shadow: none; }
-.meetOval h2 { margin: 0; font-size: 20px; }
-.meetConclusion { background: rgba(28, 16, 4, .78); border-radius: 10px; padding: 8px 12px; font-size: 14px; max-height: 140px; overflow-y: auto; white-space: pre-wrap; text-align: left; }
-.meetConclusion strong { margin-right: 8px; color: var(--warning); }
-.meetSeat { background: var(--surface-3); border: 1px solid var(--border); border-radius: 14px; padding: 12px; display: grid; gap: 5px; align-content: start; min-width: 0; box-sizing: border-box; }
-.meetSeatTop { display: flex; gap: 10px; align-items: center; }
-.meetSeatTop > div { min-width: 0; display: grid; }
-.meetSeatTop strong { font-size: 14px; overflow-wrap: anywhere; }
+.meetOval h2, .meetOval p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; flex: none; }
+.meetOval h2 { font-size: 18px; }
+.meetOval p { font-size: 13px; }
+.meetPage .meetConclusion strong { margin-right: 6px; color: #ffd891; }
+.meetSeat { background: var(--surface-3); border: 1px solid var(--border); border-radius: 12px; padding: 9px 10px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 9px; align-items: center; min-width: 0; box-sizing: border-box; }
+.meetSeat > div { display: grid; gap: 1px; justify-items: start; min-width: 0; }
+.meetSeat strong, .meetSeat small, .meetBubble { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meetSeat strong { font-size: 14px; }
 .meetSeat .meetRead { color: var(--success); }
-.meetHost { display: inline-flex; align-items: center; gap: 4px; justify-self: start; font-size: 12px; font-weight: 700; color: #201400; background: var(--warning); border-radius: 999px; padding: 2px 9px; }
-.meetPage .meetBubble { background: #22304a; border-radius: 4px 12px 12px; padding: 7px 10px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.meetHost { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 700; color: #201400; background: var(--warning); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.meetBubble { grid-column: 1 / -1; background: #22304a; border-radius: 3px 9px 9px; padding: 3px 8px; font-size: 12px; box-sizing: border-box; }
+.meetBubble.none { background: none; padding-left: 0; color: var(--text-faint); }
+.meetSide .meetWhen { display: none; }
 .meetLegend { font-size: 12px; color: var(--text-muted); text-align: center; }
-.meetAvatar { position: relative; flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 15px; color: #fff; background: #475569; }
-.meetAvatar i { position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border-radius: 50%; background: #7b8799; border: 2px solid var(--surface-3); }
+.meetAvatar { position: relative; flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 14px; color: #fff; background: #475569; }
+.meetAvatar i { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 50%; background: #7b8799; border: 2px solid var(--surface-3); }
 .meetAvatar i.on { background: #38c172; }
 .meet-boss { background: #a15c07; }
 .meet-grok { background: #374151; }
@@ -51,51 +80,120 @@
 .meet-muse { background: #7a3fc0; }
 .meet-copilot { background: #0e7490; }
 .meet-deepseek { background: #4338ca; }
+.meetSummon { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.meetSummon > button { gap: 0; padding: 0 4px; font-size: 13px; white-space: nowrap; }
 
-.meetCard { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; display: grid; gap: 12px; min-width: 0; }
-.meetCard h2 { margin: 0; font-size: 18px; }
-.meetSummon { display: flex; flex-wrap: wrap; gap: 8px; }
-.meetSummon button[aria-pressed="true"] { border-color: var(--accent-text); }
-.meetSummonPanel { display: grid; gap: 10px; border-top: 1px solid var(--border); padding-top: 12px; }
-.meetForm { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
-.meetForm.three { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
-.meetForm .dispatchError { grid-column: 1 / -1; }
-
-.meetThread { display: grid; gap: 14px; }
-.meetMsg { display: flex; gap: 10px; }
-.meetMsg > div { min-width: 0; flex: 1; background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px 14px 14px; padding: 10px 12px; display: grid; gap: 6px; }
+/* ---------- 對話與決議 ---------- */
+.meetThread { display: grid; gap: 10px; }
+.meetMsg { display: flex; gap: 8px; }
+.meetMsg > div { min-width: 0; flex: 1; background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px 12px 12px; padding: 7px 10px; display: grid; gap: 4px; }
 .meetMsg.mine > div { border-color: #7a5526; }
-.meetMsgHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 14px; }
+.meetMsgHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; font-size: 13px; }
 .meetMsgHead span, .meetMsgHead time { color: var(--text-muted); font-size: 12px; }
-.meetMsgBody { white-space: pre-wrap; overflow-wrap: anywhere; }
-.meetDecision { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.meetComposer { display: grid; gap: 10px; border-top: 1px solid var(--border); padding-top: 14px; }
-.meetComposer > label { display: grid; gap: 4px; font-size: 13px; max-width: 360px; }
-.meetComposerRow { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
-.meetCheck { display: inline-flex; align-items: center; gap: 4px; }
-.meetDecisions { display: grid; gap: 12px; }
-.meetDecisions li { display: grid; gap: 2px; justify-items: start; border-left: 3px solid var(--warning); padding-left: 12px; }
-.meetDecisions p { white-space: pre-wrap; overflow-wrap: anywhere; }
-.meetPage .linkButton { background: none; border: 0; padding: 0 4px; color: var(--accent-text); font: inherit; font-weight: 700; text-decoration: underline; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
-.meetNotice { background: #12351f; border: 1px solid var(--success); border-radius: 12px; padding: 10px 14px; overflow-wrap: anywhere; }
-.meetNotice.bad { background: #3a1820; border-color: var(--danger); }
-.meetNotice.toast { position: sticky; bottom: 12px; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.meetMsgHead time { margin-left: auto; }
+.meetMsgBody { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.meetDecision { display: flex; align-items: center; gap: 8px; }
+.meetEnd { height: 1px; }
+.meetPage .meetJump { position: absolute; right: 16px; bottom: 132px; z-index: 2; font-size: 13px; }
+.meetComposer { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; border-top: 1px solid var(--border); padding: 8px 12px 12px; }
+.meetComposerRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.meetComposerRow select { flex: 0 1 220px; font-size: 14px; }
+.meetComposerRow > button { flex: none; align-self: stretch; }
+.meetCheck { display: inline-flex; align-items: center; gap: 2px; font-size: 14px; white-space: nowrap; }
+.meetPage .meetCheck input[type="checkbox"] { width: 20px; height: 20px; margin: 12px 6px; }
+.meetClosed { padding: 12px; }
+.meetDecisions { display: grid; gap: 10px; }
+.meetDecisions li { display: grid; gap: 2px; justify-items: start; border-left: 3px solid var(--warning); padding-left: 10px; }
+.meetDecisions p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
 
-@media (max-width: 1050px) {
-  .meetKpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .meetKpi { grid-column: span 2; }
-  .meetKpi:first-child, .meetKpi:last-child { grid-column: 1 / -1; }
+/* ---------- 彈出視窗與提示 ---------- */
+.meetModal { width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); box-sizing: border-box; overflow-y: auto; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+.meetModal::backdrop { background: rgba(0, 0, 0, .6); }
+.meetModal > header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+.meetModal h2 { font-size: 18px; }
+.meetForm, .meetSummonPanel { display: grid; gap: 10px; }
+.meetNotice { flex: none; background: #12351f; border: 1px solid var(--success); border-radius: 12px; padding: 8px 14px; font-size: 14px; overflow-wrap: anywhere; }
+.meetNotice.bad { background: #3a1820; border-color: var(--danger); }
+.meetNotice.toast { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 30; width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; display: flex; align-items: center; gap: 8px; }
+
+@media (min-width: 1024px) {
+  .meetTop button, .meetTabs button, .meetSummon > button, .meetDecision button, .meetComposerRow select { min-height: 36px; }
 }
-@media (max-width: 760px) {
-  .meetRoom { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px; gap: 10px; }
+/* 螢幕夠高時把空間用在內容上：座位放大、最新發言顯示兩行。 */
+@media (min-width: 1280px) and (min-height: 840px) {
+  .meetSeat { padding: 12px; }
+  .meetAvatar { width: 40px; height: 40px; }
+  .meetMsg .meetAvatar { width: 34px; height: 34px; }
+  .meetSeat .meetBubble { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-height: 42px; padding-block: 3px 0; border-bottom: 3px solid #22304a; line-height: 1.5; }
+  .meetSeat .meetBubble.none { border-color: transparent; }
+  .meetOval { max-height: 280px; }
+}
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .meetPage { padding: 10px 12px; }
+  .meetRole, .meetWhen { display: none; }
+  .meetTop h1 { font-size: 18px; }
+  .meetSeat { padding: 8px; column-gap: 6px; }
+  .meetSeat strong { font-size: 13px; }
+  .meetSeat .meetAvatar { width: 28px; height: 28px; font-size: 12px; }
+  .meetWide { display: none; }
+  .meetActions button:last-child span { display: none; }
+  .meetComposerRow select { flex-basis: 150px; }
+}
+@media (max-width: 1023px) {
+  .meetPage { padding: 8px 12px; gap: 7px; min-height: 0; }
+  .meetTop { flex-wrap: wrap; gap: 6px; }
+  .meetTop h1 { font-size: 16px; }
+  .meetBar { order: 1; flex: 1 0 100%; }
+  .meetPill { padding: 5px 12px; font-size: 13px; }
+  .meetActions { gap: 6px; }
+  .meetActions button { padding: 0 8px; font-size: 13px; }
+  .meetActions .primary svg { display: none; }
+  .meetActions button:last-child span { display: none; }
+  .meetKpis { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+  .meetKpi { grid-column: span 2; padding: 4px 8px; gap: 5px; justify-content: space-between; }
+  .meetKpi dt { font-size: 11px; }
+  .meetKpi dd { font-size: 12px; }
+  .meetKpi:first-child, .meetKpi:last-child { grid-column: span 3; order: -1; }
+  .meetWork { max-height: none; grid-template-columns: minmax(0, 1fr); }
+  .meetLeft, .meetTabs, .meetPanel { grid-column: 1; }
+  .meetLeft { grid-row: 2; overflow-y: auto; gap: 7px; padding-top: 7px; }
+  .meetTabs { border-bottom: 1px solid var(--border); border-radius: 12px; }
+  .meetTabs button { flex: 1 1 auto; padding: 0 2px; font-size: 12.5px; }
+  .meetTabs b { margin-left: 2px; padding: 1px 6px; }
+  .meetPanel { margin-top: 7px; border-radius: 14px; }
+  .meetScroll { padding: 10px; }
+  .meetRoom { flex: 1 0 auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 8px; }
   .meetRow, .meetMiddle, .meetSide { display: contents; }
-  .meetOval { order: -1; grid-column: 1 / -1; min-height: 180px; padding: 26px 13%; }
-  .meetOval h2 { font-size: 18px; }
+  .meetOval { order: -1; grid-column: 1 / -1; height: auto; min-height: 84px; border-width: 5px; padding: 6px 14%; gap: 2px; }
+  .meetOval h2 { font-size: 15px; -webkit-line-clamp: 1; }
+  .meetOval p { font-size: 12px; -webkit-line-clamp: 1; }
+  .meetSeat { position: relative; padding: 5px 8px; gap: 2px 8px; max-width: none; }
+  .meetHost { position: absolute; top: 5px; right: 6px; padding: 3px 5px; }
+  .meetHost > span { display: none; }
+  .meetRole, .meetWhen, .meetWide { display: none; }
+  .meetSeat strong { font-size: 13px; }
+  .meetBubble { padding: 1px 7px; }
   .meetLegend { grid-column: 1 / -1; }
-  .meetSeat { padding: 10px; }
-  .meetForm, .meetForm.three { grid-template-columns: minmax(0, 1fr); }
-  .meetSummon { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .meetSummon button { padding: 6px 8px; font-size: 14px; }
-  .meetPage .v2PageHeader { flex-wrap: wrap; }
+  .meetAvatar { width: 28px; height: 28px; font-size: 12px; }
+  .meetSummon > button { padding: 0 2px; font-size: 11.5px; }
 }
-@media (max-width: 420px) { .meetKpi { padding: 10px; } .meetKpi dd { font-size: 15px; } }
+/* 手機瀏覽器的網址列會吃掉高度：先收起最新發言，讓座位和按鈕留在同一個畫面。 */
+@media (max-width: 1023px) and (max-height: 740px) {
+  .meetPage, .meetLeft { gap: 5px; }
+  .meetLeft { padding-top: 5px; }
+  .meetRoom { gap: 5px; padding: 6px; }
+  .meetBubble, .meetOval p { display: none; }
+  .meetOval { min-height: 58px; }
+  .meetSeat { padding: 2px 8px; }
+  .meetSummon { gap: 5px; }
+  .meetSummon > button { min-height: 34px; }
+  .meetMiddle, .meetSeat > div { gap: 0; }
+}
+@media (max-width: 360px) {
+  .meetTop h1 { font-size: 14px; }
+  .meetActions button { padding: 0 5px; font-size: 12px; }
+  .meetTabs button { font-size: 11px; }
+  .meetSummon > button { font-size: 11px; }
+}
+/* 900px 以下上方多一條選單列（61px）。 */
+@media (max-width: 900px) { .meetPage { height: calc(100vh - 61px); height: calc(100dvh - 61px); } }
