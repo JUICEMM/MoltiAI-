@@ -107,6 +107,8 @@ export function DispatchPanel({ coordinator }: { coordinator?: CoordinatorId | n
   };
 
   const tasks = list.status === 'ready' ? list.tasks : [];
+  // 讀取中或讀取失敗時不知道筆數：顯示「—」，不補 0（規則：未知不填 0）。
+  const n = (count: number) => (list.status === 'ready' ? String(count) : '—');
   const visible = tasks.filter((t) => (filter === 'all' || t.status === filter) && (assigneeFilter === 'all' || t.assignee === assigneeFilter));
   const countOf = (s: TaskStatus) => tasks.filter((t) => t.status === s).length;
 
@@ -152,9 +154,9 @@ export function DispatchPanel({ coordinator }: { coordinator?: CoordinatorId | n
       </form>
 
       <div className="dispatchFilters" role="group" aria-label="依狀態篩選">
-        <button type="button" className={filter === 'all' ? 'chip active' : 'chip'} onClick={() => setFilter('all')} data-testid="filter-all">全部 {tasks.length}</button>
+        <button type="button" className={filter === 'all' ? 'chip active' : 'chip'} onClick={() => setFilter('all')} data-testid="filter-all">全部 {n(tasks.length)}</button>
         {TASK_STATUSES.map((s) => (
-          <button key={s.id} type="button" className={filter === s.id ? 'chip active' : 'chip'} onClick={() => setFilter(s.id)} data-testid={'filter-' + s.id}>{s.label} {countOf(s.id)}</button>
+          <button key={s.id} type="button" className={filter === s.id ? 'chip active' : 'chip'} onClick={() => setFilter(s.id)} data-testid={'filter-' + s.id}>{s.label} {n(countOf(s.id))}</button>
         ))}
         <label className="dispatchAssigneeFilter">
           <span>指派給</span>
