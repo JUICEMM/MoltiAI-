@@ -1,6 +1,7 @@
 // V2-M6 Filmora、V2-M7 VidGo 產品頁內容。
-// 只使用 /workspace/board-1216/m6-m7-copy-draft.md 草稿中已附官方網址與擷取日期的內容（Michael 2026-12-23 同意依官網整理）。
-// 不放未經確認的折扣、不放客戶資料；企業／教育方案維持「待確認」。
+// 只使用 /workspace/board-1216/m6-m7-copy-draft.md 中已附官方網址與擷取日期的內容。
+// Michael 2026-12-23 17:29（台北時間）：Filmora 文案定稿；VidGo 定稿並改為「內部使用來交付客戶服務」。
+// 不放未經確認的折扣、不放客戶資料；Filmora 企業／教育方案價格未知，維持「待確認」。
 
 export interface ProductPlan {
   name: string;
@@ -17,13 +18,16 @@ export interface ProductSource {
 export interface ProductContent {
   id: 'filmora' | 'vidgo';
   module: 'V2-M6' | 'V2-M7';
+  /** 頁首小標，預設「產品頁」。 */
+  eyebrow?: string;
   title: string;
   positioning: string;
   featuresTitle: string;
   features: string[];
   systems?: string[];
-  plansTitle: string;
-  plans: ProductPlan[];
+  /** 沒有方案表時省略 plansTitle／plans（例如 VidGo 內部使用頁不列對外訂閱價格）。 */
+  plansTitle?: string;
+  plans?: ProductPlan[];
   extras?: { title: string; items: string[] };
   caveats: string[];
   cta: string;
@@ -70,36 +74,34 @@ export const FILMORA_PAGE: ProductContent = {
 export const VIDGO_PAGE: ProductContent = {
   id: 'vidgo',
   module: 'V2-M7',
-  title: 'VidGo AI',
-  positioning: 'VidGo AI 是瞬影科技整合商品攝影、智能去背、AI 試穿、商品短影音、AI 數位人與室內設計渲染的一站式電商與品牌視覺工作台。',
-  featuresTitle: '核心功能',
+  eyebrow: '內部工具',
+  title: 'VidGo AI（內部使用）',
+  positioning: 'VidGo AI 是瞬影科技內部使用的 AI 影音與視覺工具，用來交付客戶服務，例如影音製作、商品與品牌素材產出，以及客戶專案的交付。',
+  featuresTitle: '內部可用來交付客戶服務的功能',
   features: [
-    'AI 商品情境攝影棚與智能去背：一鍵去背、生成白底圖與高轉換商品情境圖，支援無損放大至 4K。',
-    'AI 模特換裝與產品代言人：虛擬模特展示服裝穿搭，並可建立會說話的產品代言人影片。',
-    '商品動態短影音：將靜態商品圖轉為社群動態短片，適用於電商上架與 IG／TikTok 廣告投放。',
-    '室內與建築外觀設計渲染：上傳實景照、空屋或草圖，一鍵預覽 20 種以上空間設計風格。',
-    '品牌視覺工具：涵蓋商品換色、AI 圖片修飾、Logo 概念生成與包裝圖案設計。',
-  ],
-  plansTitle: '方案與定價（官網公告，支援台灣 ECPay 金流）',
-  plans: [
-    { name: '免費體驗', price: '註冊即贈 40 點起步', detail: '無需信用卡' },
-    { name: '基礎版', price: 'NT$699／月', detail: '320 點／月、1080p、無浮水印' },
-    { name: '專業版', price: 'NT$1,499／月', detail: '800 點／月、4K、批次處理、無浮水印' },
-    { name: '進階版', price: 'NT$1,999／月', detail: '1,500 點／月、4K、優先佇列、批次處理、無浮水印' },
-    { name: '企業版', price: '詢價制', detail: '客製化點數、4K、優先佇列與 API 存取' },
+    '商品素材與智能去背：為客戶製作白底商品圖、商品情境圖，並可無損放大至 4K，用於客戶的商品頁與宣傳素材。',
+    'AI 模特換裝與產品代言人：為客戶的服裝與商品產出模特展示圖，以及會說話的產品代言人影片。',
+    '商品動態短影音：將客戶的靜態商品圖轉成社群動態短片，交付給客戶用於社群與廣告素材。',
+    '室內與建築外觀設計渲染：依客戶提供的實景照、空屋或草圖，預覽 20 種以上空間設計風格，作為提案與交付素材。',
+    '品牌視覺素材：為客戶處理商品換色、AI 圖片修飾、Logo 概念與包裝圖案設計。',
   ],
   extras: {
-    title: '彈性點數包（有效訂閱可加購、點數永不過期）',
-    items: ['輕量補量 NT$299（190 點）', '標準補量 NT$499（350 點）', '專業補量 NT$999（740 點）'],
+    title: '內部使用方式',
+    items: [
+      '由瞬影科技內部操作 VidGo，依客戶需求產出影音與視覺素材，再交付給客戶。',
+      'VidGo 不在本看板作為對外自助訂閱或線上銷售的產品。',
+      '客戶專案的報價、交付範圍與交期，由瞬影科技依個案確認後提供。',
+    ],
   },
-  caveats: ['價格為擷取日的官網公告，實際價格與活動以官網當期公告為準。'],
-  cta: '立即前往 vidgo.co 免費試用 40 點，或聯繫瞬影科技洽談企業版客製點數與 API 整合。',
+  caveats: [
+    '交付前確認素材授權與使用範圍，並依客戶需求檢查成品內容。',
+    '功能說明依 VidGo 官網擷取日的資料整理，實際可用功能以 VidGo 當期版本為準。',
+  ],
+  cta: '客戶需要影音製作、素材產出或專案交付時，由瞬影科技內部使用 VidGo 完成並交付；需求與交付內容請聯繫瞬影科技（MoltiAI）。',
   officialLinks: [
-    { label: 'VidGo 官網', url: 'https://vidgo.co' },
-    { label: 'VidGo 方案頁', url: 'https://vidgo.co/pricing' },
+    { label: 'VidGo 官網（功能參考）', url: 'https://vidgo.co' },
   ],
   sources: [
     { url: 'https://vidgo.co', captured: '2026-12-17 官網快取' },
-    { url: 'https://vidgo.co/pricing', captured: '2026-12-17 官網快取' },
   ],
 };

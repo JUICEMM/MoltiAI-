@@ -7,7 +7,7 @@ import { errorResponse, jsonResponse } from '../http';
 import { DEFAULT_WORKSPACE_ID } from '../workspace';
 import { getSqlClient, type DbAccess } from '../../../services/db/client';
 import { ensureBoardSettingsTable, getBoardSetting, setBoardSetting } from '../../../services/db/board-settings';
-import { isCoordinatorId } from '../../../src/board/tasks';
+import { isCoordinatorId, normalizeAiId } from '../../../src/board/tasks';
 
 const KEY = 'coordinator';
 
@@ -36,7 +36,9 @@ export async function handleGetCoordinator(method: string, principal: Principal 
   if (!c.ok) return c.response;
   try {
     const row = await getBoardSetting(c.client, DEFAULT_WORKSPACE_ID, KEY);
-    const coordinator = row && isCoordinatorId(row.value) ? row.value : null;
+    // 舊資料若存成 'tanji'（早期的探吉代號），讀回時視為 'muse'（Muse = 探吉）。
+    const stored = row ? normalizeAiId(row.value) : null;
+    const coordinator = isCoordinatorId(stored) ? stored : null;
     return jsonResponse(200, { ok: true, data: { coordinator, updatedAt: row?.updatedAt ?? null } });
   } catch (error) {
     return dbError(error);
@@ -52,10 +54,11 @@ export async function handleSetCoordinator(request: Request, principal: Principa
   let body: unknown;
   try { body = JSON.parse(text); } catch { return errorResponse(400, 'invalid_json', '內容格式不正確。'); }
   const value = body && typeof body === 'object' ? (body as { coordinator?: unknown }).coordinator : undefined;
-  if (!isCoordinatorId(value)) return errorResponse(400, 'invalid_coordinator', '請選擇清單中的 AI 當協調中心主持人。');
+  const coordinator = normalizeAiId(value);
+  if (!isCoordinatorId(coordinator)) return errorResponse(400, 'invalid_coordinator', '請選擇清單中的 AI 當協調中心主持人。');
   try {
-    const saved = await setBoardSetting(c.client, DEFAULT_WORKSPACE_ID, KEY, value);
-    return jsonResponse(200, { ok: true, data: { coordinator: value, updatedAt: saved.updatedAt } });
+    const saved = await setBoardSetting(c.client, DEFAULT_WORKSPACE_ID, KEY, coordinator);
+    return jsonResponse(200, { ok: true, data: { coordinator, updatedAt: saved.updatedAt } });
   } catch (error) {
     return dbError(error);
   }

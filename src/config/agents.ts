@@ -16,7 +16,7 @@ export const AGENTS: readonly AgentConfig[] = [
   { id: 'chatgpt', name: 'ChatGPT Plus', role: 'Codex 中控、開發信寄送端', externalUrl: 'https://chatgpt.com/' },
   { id: 'claude', name: 'Claude Pro／Duet', role: '寫程式、V2 網站；金總經理用量用完時接手', externalUrl: 'https://claude.ai/new' },
   { id: 'gemini', name: 'Gemini Pro', role: '研究、簡報、知識庫', externalUrl: 'https://gemini.google.com/app' },
-  { id: 'muse', name: 'Muse AI（Meta AI）', role: 'IG、FB、Threads 內容', externalUrl: 'https://www.meta.ai/' },
+  { id: 'muse', name: '探吉（Muse AI）', role: 'IG、FB、Threads 內容', externalUrl: 'https://www.meta.ai/' },
   { id: 'copilot', name: 'M365 Copilot', role: '文件與數據報告', externalUrl: 'https://copilot.microsoft.com/' },
   { id: 'deepseek', name: 'DeepSeek', role: '部門 Agent 工作台（站內，由 DeepSeek 執行）', externalUrl: '/deepseek', internal: true },
 ];

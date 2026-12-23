@@ -6,20 +6,20 @@ export const TASK_ASSIGNEES = [
   { id: 'chatgpt', label: 'ChatGPT Plus' },
   { id: 'claude', label: 'Claude Pro／Duet' },
   { id: 'gemini', label: 'Gemini Pro' },
-  { id: 'muse', label: 'Muse AI' },
+  { id: 'muse', label: '探吉（Muse AI）' },
   { id: 'copilot', label: 'M365 Copilot' },
   { id: 'deepseek', label: 'DeepSeek' },
 ] as const;
 export type TaskAssignee = (typeof TASK_ASSIGNEES)[number]['id'];
 
-/** 協調中心主持人可選的 AI：七位成員＋「探吉」（Michael 2026-12-23 列出；工作書正式版註明「探吉」一律改為金總經理）。 */
-export const COORDINATOR_OPTIONS = [
-  ...TASK_ASSIGNEES,
-  { id: 'tanji', label: '探吉' },
-] as const;
-export type CoordinatorId = (typeof COORDINATOR_OPTIONS)[number]['id'];
+/** 協調中心主持人可選的 AI：與派工名單相同（Michael 2026-12-23 確認「Muse = 探吉」，兩者是同一個 AI，只列一筆）。 */
+export const COORDINATOR_OPTIONS = TASK_ASSIGNEES;
+export type CoordinatorId = TaskAssignee;
+
+/** 舊代號相容：早期主持人選單把「探吉」存成 'tanji'，讀取與寫入時一律視為 'muse'。 */
+export const normalizeAiId = (v: unknown): unknown => (v === 'tanji' ? 'muse' : v);
 export const isCoordinatorId = (v: unknown): v is CoordinatorId => typeof v === 'string' && COORDINATOR_OPTIONS.some((c) => c.id === v);
-export const coordinatorLabel = (id: string | null | undefined) => (id ? COORDINATOR_OPTIONS.find((c) => c.id === id)?.label ?? id : '尚未指定');
+export const coordinatorLabel = (id: string | null | undefined) => (id ? COORDINATOR_OPTIONS.find((c) => c.id === normalizeAiId(id))?.label ?? id : '尚未指定');
 
 export const TASK_PRIORITIES = [
   { id: 'high', label: '高' },
@@ -63,7 +63,7 @@ export const TASK_ID_PATTERN = /^T-[0-9]{8}-[A-Z0-9]{4}$/;
 export const TITLE_MAX = 120;
 export const DESCRIPTION_MAX = 4000;
 
-export const assigneeLabel = (id: string) => TASK_ASSIGNEES.find((a) => a.id === id)?.label ?? id;
+export const assigneeLabel = (id: string) => TASK_ASSIGNEES.find((a) => a.id === normalizeAiId(id))?.label ?? id;
 export const priorityLabel = (id: string) => TASK_PRIORITIES.find((a) => a.id === id)?.label ?? id;
 export const statusLabel = (id: string) => TASK_STATUSES.find((a) => a.id === id)?.label ?? id;
 
@@ -84,7 +84,8 @@ export function validateNewTask(input: unknown): Validation<BoardTaskInput> {
   const title = typeof o.title === 'string' ? o.title.trim() : '';
   if (!title) return { ok: false, message: '請填寫任務名稱。' };
   if (title.length > TITLE_MAX) return { ok: false, message: '任務名稱最多 ' + TITLE_MAX + ' 字。' };
-  if (typeof o.assignee !== 'string' || !TASK_ASSIGNEES.some((a) => a.id === o.assignee)) return { ok: false, message: '請選擇要指派的 AI。' };
+  const assignee = normalizeAiId(o.assignee);
+  if (typeof assignee !== 'string' || !TASK_ASSIGNEES.some((a) => a.id === assignee)) return { ok: false, message: '請選擇要指派的 AI。' };
   const priority = o.priority === undefined || o.priority === null || o.priority === '' ? 'medium' : o.priority;
   if (typeof priority !== 'string' || !TASK_PRIORITIES.some((p) => p.id === priority)) return { ok: false, message: '優先順序只能是高、中、低。' };
   let dueDate: string | null = null;
@@ -97,7 +98,7 @@ export function validateNewTask(input: unknown): Validation<BoardTaskInput> {
   const description = typeof o.description === 'string' ? o.description.trim() : o.description === undefined || o.description === null ? '' : null;
   if (description === null) return { ok: false, message: '任務說明格式不正確。' };
   if (description.length > DESCRIPTION_MAX) return { ok: false, message: '任務說明最多 ' + DESCRIPTION_MAX + ' 字。' };
-  return { ok: true, value: { title, assignee: o.assignee as TaskAssignee, priority: priority as TaskPriority, dueDate, requiresApproval, description } };
+  return { ok: true, value: { title, assignee: assignee as TaskAssignee, priority: priority as TaskPriority, dueDate, requiresApproval, description } };
 }
 
 export interface BoardTaskPatch {
@@ -122,8 +123,9 @@ export function validateTaskPatch(input: unknown): Validation<BoardTaskPatch> {
     patch.priority = o.priority as TaskPriority;
   }
   if (o.assignee !== undefined) {
-    if (typeof o.assignee !== 'string' || !TASK_ASSIGNEES.some((s) => s.id === o.assignee)) return { ok: false, message: '請選擇要指派的 AI。' };
-    patch.assignee = o.assignee as TaskAssignee;
+    const assignee = normalizeAiId(o.assignee);
+    if (typeof assignee !== 'string' || !TASK_ASSIGNEES.some((s) => s.id === assignee)) return { ok: false, message: '請選擇要指派的 AI。' };
+    patch.assignee = assignee as TaskAssignee;
   }
   if (o.dueDate !== undefined) {
     if (o.dueDate === null || o.dueDate === '') patch.dueDate = null;

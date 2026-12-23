@@ -6,7 +6,7 @@ import edgeMiddleware from '../middleware.js';
 import { SESSION_COOKIE } from '../server/lib/auth/config';
 import { createSessionToken } from '../server/lib/auth/session';
 import { handleCreateTask, handleDeleteTask, handleListTasks, handleUpdateTask } from '../server/lib/board/tasks-handler';
-import { dispatchBlock, validateNewTask, validateTaskPatch, TASK_ASSIGNEES } from '../src/board/tasks';
+import { assigneeLabel, dispatchBlock, validateNewTask, validateTaskPatch, TASK_ASSIGNEES } from '../src/board/tasks';
 import { BOARD_TASKS_DDL } from '../services/db/board-tasks';
 import type { Row, SqlClient } from '../services/db/client';
 import type { BoardTask } from '../src/board/tasks';
@@ -62,8 +62,16 @@ const patch = (id: string, body: unknown) => new Request('http://127.0.0.1/api/v
 const data = async <T>(res: Response) => ((await res.json()) as { data: T }).data;
 
 describe('直接交派工作：輸入驗證', () => {
-  it('七位可指派 AI', () => {
-    expect(TASK_ASSIGNEES.map((a) => a.label)).toEqual(['金總經理 Grok Bot', 'ChatGPT Plus', 'Claude Pro／Duet', 'Gemini Pro', 'Muse AI', 'M365 Copilot', 'DeepSeek']);
+  it('七位可指派 AI；Muse 與探吉是同一個 AI，只列一筆「探吉（Muse AI）」', () => {
+    expect(TASK_ASSIGNEES.map((a) => a.label)).toEqual(['金總經理 Grok Bot', 'ChatGPT Plus', 'Claude Pro／Duet', 'Gemini Pro', '探吉（Muse AI）', 'M365 Copilot', 'DeepSeek']);
+    expect(TASK_ASSIGNEES.filter((a) => /muse|探吉/i.test(a.label)).map((a) => a.id)).toEqual(['muse']);
+  });
+
+  it('舊代號 tanji 指派時視為 muse，不會另外建立一位 AI', () => {
+    expect(validateNewTask({ title: '社群貼文', assignee: 'tanji' })).toMatchObject({ ok: true, value: { assignee: 'muse' } });
+    expect(validateTaskPatch({ assignee: 'tanji' })).toEqual({ ok: true, value: { assignee: 'muse' } });
+    expect(assigneeLabel('tanji')).toBe('探吉（Muse AI）');
+    expect(assigneeLabel('muse')).toBe('探吉（Muse AI）');
   });
   it('任務名稱必填', () => {
     expect(validateNewTask({ assignee: 'grok' }).ok).toBe(false);

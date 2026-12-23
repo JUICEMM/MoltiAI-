@@ -1,7 +1,7 @@
 // 看板「協調中心主持人」：任何 AI 都能拖進主持人區，也可用下拉選單切換（手機／快速切換）。設定存在 Neon board_settings。
 import { useCallback, useEffect, useState, type DragEvent } from 'react';
 import { Crown, GripVertical } from 'lucide-react';
-import { COORDINATOR_OPTIONS, coordinatorLabel, isCoordinatorId, type CoordinatorId } from '../board/tasks';
+import { COORDINATOR_OPTIONS, coordinatorLabel, isCoordinatorId, normalizeAiId, type CoordinatorId } from '../board/tasks';
 
 type State = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; coordinator: CoordinatorId | null; updatedAt: string | null };
 
@@ -9,7 +9,7 @@ async function call(init?: RequestInit): Promise<State> {
   try {
     const res = await fetch('/api/v2/board/coordinator', { credentials: 'same-origin', cache: 'no-store', ...init, headers: { accept: 'application/json', ...(init?.body ? { 'content-type': 'application/json' } : {}) } });
     const body = (await res.json().catch(() => null)) as { ok?: boolean; data?: { coordinator: unknown; updatedAt: string | null }; error?: { message?: string } } | null;
-    if (res.ok && body?.ok && body.data) return { status: 'ready', coordinator: isCoordinatorId(body.data.coordinator) ? body.data.coordinator : null, updatedAt: body.data.updatedAt };
+    if (res.ok && body?.ok && body.data) return { status: 'ready', coordinator: isCoordinatorId(normalizeAiId(body.data.coordinator)) ? (normalizeAiId(body.data.coordinator) as CoordinatorId) : null, updatedAt: body.data.updatedAt };
     if (res.status === 401) return { status: 'error', message: '登入已失效，請重新登入。' };
     return { status: 'error', message: body?.error?.message ?? '伺服器回應錯誤（HTTP ' + res.status + '）' };
   } catch {
@@ -41,7 +41,7 @@ export function CoordinatorPanel({ ctl }: { ctl: ReturnType<typeof useCoordinato
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     setOver(false);
-    const id = e.dataTransfer.getData('text/plain');
+    const id = normalizeAiId(e.dataTransfer.getData('text/plain'));
     if (isCoordinatorId(id)) void choose(id);
   };
 

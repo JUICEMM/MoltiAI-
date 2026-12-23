@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { handleGetCoordinator, handleSetCoordinator } from '../server/lib/board/coordinator-handler';
-import { COORDINATOR_OPTIONS, dispatchBlock } from '../src/board/tasks';
+import { COORDINATOR_OPTIONS, TASK_ASSIGNEES, coordinatorLabel, dispatchBlock } from '../src/board/tasks';
+import { DEFAULT_WORKSPACE_ID } from '../server/lib/workspace';
 import type { Row, SqlClient } from '../services/db/client';
 import type { BoardTask } from '../src/board/tasks';
 
@@ -30,8 +31,23 @@ const put = (body: unknown) => new Request('http://127.0.0.1/api/v2/board/coordi
 const data = async (res: Response) => ((await res.json()) as { data: { coordinator: string | null } }).data;
 
 describe('協調中心主持人', () => {
-  it('可選七位成員加探吉', () => {
-    expect(COORDINATOR_OPTIONS.map((c) => c.id)).toEqual(['grok', 'chatgpt', 'claude', 'gemini', 'muse', 'copilot', 'deepseek', 'tanji']);
+  it('主持人選單與派工名單相同，共七位；Muse 與探吉合併為一筆', () => {
+    expect(COORDINATOR_OPTIONS.map((c) => c.id)).toEqual(['grok', 'chatgpt', 'claude', 'gemini', 'muse', 'copilot', 'deepseek']);
+    expect(COORDINATOR_OPTIONS.map((c) => c.label)).toEqual(TASK_ASSIGNEES.map((a) => a.label));
+    expect(COORDINATOR_OPTIONS.find((c) => c.id === 'muse')?.label).toBe('探吉（Muse AI）');
+    expect(COORDINATOR_OPTIONS.some((c) => (c.id as string) === 'tanji')).toBe(false);
+  });
+
+  it('舊設定存成 tanji 時，讀回視為 muse；寫入 tanji 也存成 muse', async () => {
+    const mem = new MemorySettingsDb();
+    const deps = { db: { ok: true as const, client: mem } };
+    mem.store.set(DEFAULT_WORKSPACE_ID + '|coordinator', 'tanji');
+    expect((await data(await handleGetCoordinator('GET', user, {}, deps))).coordinator).toBe('muse');
+    const res = await handleSetCoordinator(put({ coordinator: 'tanji' }), user, {}, deps);
+    expect(res.status).toBe(200);
+    expect((await data(res)).coordinator).toBe('muse');
+    expect([...mem.store.values()]).toEqual(['muse']);
+    expect(coordinatorLabel('tanji')).toBe('探吉（Muse AI）');
   });
 
   it('尚未設定時回 null；設定後可讀回，任何 AI 都能當主持人', async () => {
@@ -70,7 +86,7 @@ describe('協調中心主持人', () => {
 
   it('複製派工指令會帶上目前的協調中心主持人', () => {
     const task: BoardTask = { id: 'T-20261223-AB12', title: 'a', assignee: 'muse', priority: 'low', dueDate: null, requiresApproval: true, description: '', status: 'todo', createdAt: '', updatedAt: '' };
-    expect(dispatchBlock(task, 'muse')).toContain('協調中心主持人：Muse AI');
+    expect(dispatchBlock(task, 'muse')).toContain('協調中心主持人：探吉（Muse AI）');
     expect(dispatchBlock(task, null)).toContain('協調中心主持人：尚未指定');
     expect(dispatchBlock(task)).not.toContain('協調中心主持人');
   });

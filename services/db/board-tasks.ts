@@ -2,7 +2,7 @@
 // ensureBoardTasksTable 只做 CREATE TABLE/INDEX IF NOT EXISTS，不刪除或修改既有資料表。
 
 import type { SqlClient } from './client';
-import type { BoardTask, BoardTaskInput, BoardTaskPatch, TaskAssignee, TaskPriority, TaskStatus } from '../../src/board/tasks';
+import { normalizeAiId, type BoardTask, type BoardTaskInput, type BoardTaskPatch, type TaskAssignee, type TaskPriority, type TaskStatus } from '../../src/board/tasks';
 
 export const BOARD_TASKS_DDL: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS board_tasks (
@@ -47,7 +47,7 @@ type Row = Record<string, unknown>;
 const toTask = (r: Row): BoardTask => ({
   id: String(r.id),
   title: String(r.title),
-  assignee: String(r.assignee) as TaskAssignee,
+  assignee: String(normalizeAiId(r.assignee)) as TaskAssignee,
   priority: String(r.priority) as TaskPriority,
   dueDate: day(r.due_date),
   requiresApproval: r.requires_approval === true || r.requires_approval === 't' || r.requires_approval === 'true',

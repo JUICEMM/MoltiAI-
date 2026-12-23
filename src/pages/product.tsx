@@ -7,7 +7,7 @@ import type { ProductContent } from '../products/copy';
 export function ProductPage({ content }: { content: ProductContent }) {
   return (
     <main className="v2Page" data-testid={'page-' + content.id}>
-      <PageHeader eyebrow={content.module + ' · 產品頁'} title={content.title} description={content.positioning} />
+      <PageHeader eyebrow={content.module + ' · ' + (content.eyebrow ?? '產品頁')} title={content.title} description={content.positioning} />
 
       <Card title={content.featuresTitle}>
         <ul className="productList">{content.features.map((f) => <li key={f}>{f}</li>)}</ul>
@@ -19,7 +19,8 @@ export function ProductPage({ content }: { content: ProductContent }) {
         </Card>
       )}
 
-      <Card title={content.plansTitle}>
+      {content.plans && content.plans.length > 0 && (
+      <Card title={content.plansTitle ?? '方案'}>
         <div className="productTableWrap">
           <table className="productTable" data-testid={'plans-' + content.id}>
             <thead><tr><th>方案</th><th>價格</th><th>內容</th></tr></thead>
@@ -34,13 +35,14 @@ export function ProductPage({ content }: { content: ProductContent }) {
             </tbody>
           </table>
         </div>
-        {content.extras && (
-          <>
-            <h3 className="productSubTitle">{content.extras.title}</h3>
-            <ul className="productList">{content.extras.items.map((x) => <li key={x}>{x}</li>)}</ul>
-          </>
-        )}
       </Card>
+      )}
+
+      {content.extras && (
+        <Card title={content.extras.title}>
+          <ul className="productList">{content.extras.items.map((x) => <li key={x}>{x}</li>)}</ul>
+        </Card>
+      )}
 
       <Card title="使用前請注意">
         <ul className="productList">{content.caveats.map((c) => <li key={c}>{c}</li>)}</ul>
