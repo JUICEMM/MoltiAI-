@@ -4,7 +4,7 @@ import { splitSqlStatements } from '../../scripts/db-migrate.mjs';
 import { MEETINGS_DDL } from '../../services/db/meetings';
 import { AGENTS } from '../../src/config/agents';
 import {
-  formatDecisionReply, isRecentlyActive, MEETING_AI_MEMBERS, MEETING_MEMBERS, memberById, mentionInsert, parseMentions, splitMentionParts, summonNote, summonPrompt, taipeiTime, truncate, unreadLabel, unreadMembers, validateConclusion, validateDecisionReply,
+  aiStatusLabel, formatDecisionReply, hasUnansweredMention, isRecentlyActive, MEETING_AI_MEMBERS, MEETING_MEMBERS, memberById, mentionInsert, parseMentions, splitMentionParts, summonNote, summonPrompt, taipeiTime, truncate, unreadLabel, unreadMembers, validateConclusion, validateDecisionReply, withCopilotProxyPrefix,
   type Meeting, type MeetingMessage,
 } from '../../src/meeting/model';
 
@@ -85,6 +85,20 @@ describe('@ 點名 AI', () => {
     expect(parseMentions('@探吉（Muse AI） 與 @Muse')).toEqual(['muse']);
     expect(parseMentions('請 @DeepSeek 直接回答')).toEqual(['deepseek']);
     expect(parseMentions('@探吉 @Muse @金總經理 @Grok @ChatGPT @Claude @Gemini @Copilot @DeepSeek')).toEqual(['muse', 'grok', 'chatgpt', 'claude', 'gemini', 'copilot', 'deepseek']);
+    expect(parseMentions('@copilot 與 @muse')).toEqual(['copilot', 'muse']);
+  });
+
+  it('代班前綴只補一次，狀態標籤區分代班與本機監聽', () => {
+    expect(withCopilotProxyPrefix('文件重點未知。')).toBe('【ChatGPT 代班】文件重點未知。');
+    expect(withCopilotProxyPrefix('【ChatGPT 代班】已經標過')).toBe('【ChatGPT 代班】已經標過');
+    expect(aiStatusLabel({ configured: true, mode: 'api', proxiedBy: 'openai' })).toBe('即時（ChatGPT 代班）');
+    expect(aiStatusLabel({ configured: true, mode: 'local_daemon' })).toBe('本機即時監聽');
+    expect(aiStatusLabel({ configured: false, mode: 'unconfigured' })).toBe('MCP/手動');
+    expect(hasUnansweredMention([{ ...message, senderId: 'boss', content: '@探吉 請看' }], 'muse')).toBe(true);
+    expect(hasUnansweredMention([
+      { ...message, seq: 1, senderId: 'boss', content: '@探吉 請看' },
+      { ...message, seq: 2, senderId: 'muse', content: '探吉已讀' },
+    ], 'muse')).toBe(false);
   });
 
   it('信箱或黏在單字後面的 @ 不當成點名；畫面拆得出標籤', () => {

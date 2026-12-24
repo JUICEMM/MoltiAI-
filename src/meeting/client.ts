@@ -40,7 +40,15 @@ export const fetchRoom = (meetingId: string | null) => call<MeetingRoomData>(roo
 export const createMeeting = (title: string, topic: string) => post<{ meeting: Meeting }>('', { title, topic });
 export interface PostMessageData { message: MeetingMessage; pendingMentions: PendingMention[] }
 export interface ReplyDecisionData { message: MeetingMessage; decision: MeetingMessage; pendingMentions: PendingMention[] }
-export interface RespondData { status: 'replied' | 'dispatched' | 'already_replied' | 'already_dispatched'; aiId?: MeetingAiId; message?: MeetingMessage; room?: MeetingRoomData | null }
+export interface RespondData {
+  status: 'replied' | 'dispatched' | 'already_replied' | 'already_dispatched';
+  aiId?: MeetingAiId;
+  mode?: 'local_daemon';
+  message?: MeetingMessage | string;
+  hint?: string;
+  proxiedBy?: 'openai';
+  room?: MeetingRoomData | null;
+}
 
 export const postMessage = (id: string, body: { content: string; needsDecision: boolean; senderId: string }) => post<PostMessageData>('/' + id + '/messages', body);
 export const askDeepSeek = (id: string) => post<{ message: unknown; room: MeetingRoomData | null }>('/' + id + '/deepseek', {});
