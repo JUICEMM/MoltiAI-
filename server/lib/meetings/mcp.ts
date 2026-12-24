@@ -9,7 +9,7 @@ import { ensureBoardTasksTable, listOpenBoardTasks } from '../../../services/db/
 import { closeMeeting, getMeeting, insertMessage, listMeetings, listMessages, listPendingDecisions, listReceipts, markRead } from '../../../services/db/meetings';
 import { assigneeLabel, priorityLabel, statusLabel } from '../../../src/board/tasks';
 import {
-  MEETING_AI_MEMBERS, MEETING_ID_PATTERN, MEETING_TEXT_MAX, memberById, memberName, taipeiTime, unreadMembers,
+  MEETING_AI_MEMBERS, MEETING_ID_PATTERN, MEETING_TEXT_MAX, memberById, memberName, parseMentions, taipeiTime, unreadMembers,
   validateConclusion, validateMessage, validateSeq, type Meeting, type MeetingMessage, type Validation,
 } from '../../../src/meeting/model';
 import { DB_ERROR, logDbError, readyDb, WORKSPACE, type MeetingDeps } from './store';
@@ -48,7 +48,7 @@ export const MCP_TOOLS = [
   },
   {
     name: 'get_meeting_state',
-    description: '讀一場會議：議題、最新發言、各成員已讀到哪一則、誰還沒讀到最新、尚未拍板的事。不給 meeting_id 時讀最近開的進行中會議。讀完請用 mark_meeting_read 標已讀。',
+    description: '讀一場會議：議題、最新發言、各成員已讀到哪一則、誰還沒讀到最新、尚未拍板的事。發言若有 @ 某位 AI，messages[].mentions 會列出成員代號；被點名的成員應優先回覆。不給 meeting_id 時讀最近開的進行中會議。讀完請用 mark_meeting_read 標已讀。',
     inputSchema: schema({
       meeting_id: meetingId,
       after_seq: { type: 'integer', minimum: 0, description: '只取這個編號之後的發言' },
@@ -136,6 +136,7 @@ const messageView = (m: MeetingMessage) => ({
   sender_name: m.senderName,
   role: m.roleLabel,
   content: m.content,
+  mentions: parseMentions(m.content),
   needs_decision: m.needsDecision,
   decision_resolved: m.decisionResolved,
   created_at: at(m.createdAt),
@@ -172,6 +173,7 @@ const TOOLS: Record<(typeof MCP_TOOLS)[number]['name'], (args: JsonObject) => (c
         // 超過 limit 時講清楚略過幾則，免得 AI 以為已經讀完整場。
         omitted_older_messages: messages.length ? messages[0].seq - 1 - afterSeq : 0,
         messages: messages.map(messageView),
+        mentioned_messages: messages.filter((m) => parseMentions(m.content).length > 0).map((m) => ({ seq: m.seq, mentions: parseMentions(m.content), content: m.content })),
         read_receipts: receipts.map((r) => ({ member_id: r.memberId, name: memberName(r.memberId), last_read_seq: r.lastReadSeq, last_active_at: at(r.lastActiveAt) })),
         unread_members: unreadMembers(receipts, meeting.messageCount).map((m) => ({ member_id: m, name: memberName(m) })),
         unresolved_decisions: pending.map(messageView),

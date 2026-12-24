@@ -4,7 +4,7 @@ import { splitSqlStatements } from '../../scripts/db-migrate.mjs';
 import { MEETINGS_DDL } from '../../services/db/meetings';
 import { AGENTS } from '../../src/config/agents';
 import {
-  formatDecisionReply, isRecentlyActive, MEETING_AI_MEMBERS, MEETING_MEMBERS, memberById, summonNote, summonPrompt, taipeiTime, truncate, unreadLabel, unreadMembers, validateConclusion, validateDecisionReply,
+  formatDecisionReply, isRecentlyActive, MEETING_AI_MEMBERS, MEETING_MEMBERS, memberById, mentionInsert, parseMentions, splitMentionParts, summonNote, summonPrompt, taipeiTime, truncate, unreadLabel, unreadMembers, validateConclusion, validateDecisionReply,
   type Meeting, type MeetingMessage,
 } from '../../src/meeting/model';
 
@@ -67,6 +67,35 @@ describe('顯示與叫人進場', () => {
     for (const part of [meeting.id, meeting.title, 'member_id 填 muse', 'https://example.com/api/mcp/meeting', '#1 金總經理（Grok Bot） 2026/12/24 00:30［待老闆拍板］：進度正常', '協調中心主持人']) expect(text).toContain(part);
     expect(text).not.toMatch(/Bearer|TOKEN|權杖/i);
     for (const m of MEETING_AI_MEMBERS) expect(summonNote(m.id)).toBeTruthy();
+  });
+
+  it('被 @ 的 AI 在進場內容會看到優先回覆標記', () => {
+    const asked = { ...message, content: '@探吉 請回報今天內容進度' };
+    const text = summonPrompt({ member: MEETING_AI_MEMBERS[4], meeting, messages: [asked], endpoint: 'https://example.com/api/mcp/meeting', isHost: false });
+    expect(text).toContain('［@你，請優先回覆］');
+    expect(summonPrompt({ member: MEETING_AI_MEMBERS[0], meeting, messages: [asked], endpoint: 'https://example.com/api/mcp/meeting', isHost: false })).not.toContain('［@你，請優先回覆］');
+  });
+});
+
+describe('@ 點名 AI', () => {
+  it('插入名稱與解析結果一致，可同時點名多位', () => {
+    expect(MEETING_AI_MEMBERS.map((m) => mentionInsert(m.id))).toEqual(['@金總經理 ', '@ChatGPT ', '@Claude ', '@Gemini ', '@探吉 ', '@Copilot ', '@DeepSeek ']);
+    expect(parseMentions('@金總經理 @ChatGPT 請一起看')).toEqual(['grok', 'chatgpt']);
+    expect(parseMentions('@Claude @claude 重複只算一次')).toEqual(['claude']);
+    expect(parseMentions('@探吉（Muse AI） 與 @Muse')).toEqual(['muse']);
+    expect(parseMentions('請 @DeepSeek 直接回答')).toEqual(['deepseek']);
+  });
+
+  it('信箱或黏在單字後面的 @ 不當成點名；畫面拆得出標籤', () => {
+    expect(parseMentions('寄到 owner@example.com')).toEqual([]);
+    expect(parseMentions('@DeepSeekExtra')).toEqual([]);
+    expect(splitMentionParts('請 @Gemini 研究，並請 @Copilot 整理')).toEqual([
+      { type: 'text', value: '請 ' },
+      { type: 'mention', value: '@Gemini', memberId: 'gemini' },
+      { type: 'text', value: ' 研究，並請 ' },
+      { type: 'mention', value: '@Copilot', memberId: 'copilot' },
+      { type: 'text', value: ' 整理' },
+    ]);
   });
 });
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handleCloseMeeting, handleCreateMeeting, handleGetRoom, handlePostMessage } from '../../server/lib/meetings/handler';
-import { handleDeepSeekSpeak, parseDeepSeekMeetingReply } from '../../server/lib/meetings/deepseek';
+import { buildDeepSeekMeetingPrompt, handleDeepSeekSpeak, parseDeepSeekMeetingReply } from '../../server/lib/meetings/deepseek';
 import { DEEPSEEK_CHAT_URL } from '../../server/lib/deepseek/client';
 import type { MeetingRoomData } from '../../src/meeting/model';
 import { FakeDb } from '../helpers/fake-db';
@@ -104,5 +104,11 @@ describe('POST /api/v2/meetings/:id/deepseek', () => {
   it('模型若沒回 JSON，仍把原文寫成 DeepSeek 發言', () => {
     expect(parseDeepSeekMeetingReply('進度正常，營收未知。')).toEqual({ content: '進度正常，營收未知。', needsDecision: false });
     expect(parseDeepSeekMeetingReply('這件事需要老闆拍板。')).toMatchObject({ needsDecision: true });
+  });
+
+  it('點名 DeepSeek 的發言會標在提示裡', async () => {
+    const meeting = { id: 'M-20261223-AB12', title: '回報今天進度', topic: '本週分工', status: 'open' as const, conclusion: null, messageCount: 1, pendingDecisions: 0, createdBy: 'boss', closedBy: null, createdAt: '2026-12-23T10:00:00Z', closedAt: null, updatedAt: '2026-12-23T10:00:00Z' };
+    const prompt = buildDeepSeekMeetingPrompt(meeting, [{ id: '1', meetingId: meeting.id, seq: 1, senderId: 'boss', senderName: '老闆（你）', roleLabel: '', content: '@DeepSeek 請整理待拍板', needsDecision: false, decisionResolved: false, createdAt: '2026-12-23T10:00:00Z' }], 0);
+    expect(prompt).toContain('［@DeepSeek，請直接回覆］');
   });
 });

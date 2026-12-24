@@ -9,7 +9,7 @@ import { getSqlClient, type DbAccess, type SqlClient } from '../../../services/d
 import { checkBudget, recordOutcome, type BudgetRequest } from '../../../services/budget/guard';
 import { getMeeting, insertMessage, listMessages } from '../../../services/db/meetings';
 import {
-  MEETING_ID_PATTERN, MEETING_TEXT_MAX, MESSAGE_PAGE_SIZE, memberById, taipeiTime,
+  MEETING_ID_PATTERN, MEETING_TEXT_MAX, MESSAGE_PAGE_SIZE, memberById, mentionsMember, taipeiTime,
   type Meeting, type MeetingMessage, type MeetingRoomData,
 } from '../../../src/meeting/model';
 import { callDeepSeekChat, DeepSeekError, hasDeepSeekKey } from '../deepseek/client';
@@ -50,7 +50,7 @@ export function buildDeepSeekMeetingPrompt(meeting: Meeting, messages: readonly 
   if (messages.length === 0) lines.push('（還沒有發言）');
   else {
     for (const m of messages) {
-      const flag = m.needsDecision ? (m.decisionResolved ? '［已拍板］' : '［待老闆拍板］') : '';
+      const flag = (mentionsMember(m.content, 'deepseek') ? '［@DeepSeek，請直接回覆］' : '') + (m.needsDecision ? (m.decisionResolved ? '［已拍板］' : '［待老闆拍板］') : '');
       lines.push('#' + m.seq + ' ' + m.senderName + ' ' + taipeiTime(m.createdAt) + flag + '：' + m.content);
     }
   }

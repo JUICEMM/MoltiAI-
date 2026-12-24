@@ -22,6 +22,25 @@ describe('/api/v2/meetings', () => {
     expect((await room()).active?.meeting).toMatchObject({ title: '回報今天進度', topic: '', status: 'open', messageCount: 0 });
   });
 
+  it('讀會議室不快取，重新整理立刻看到新發言、已讀與待拍板', async () => {
+    const first = await handleGetRoom(new Request(URL_BASE + '?_ts=1'), user, {}, deps());
+    expect(first.status).toBe(200);
+    expect(first.headers.get('cache-control')).toBe('no-store');
+    expect(first.headers.get('pragma')).toBe('no-cache');
+    expect(first.headers.get('cdn-cache-control')).toBe('no-store');
+    expect(first.headers.get('vercel-cdn-cache-control')).toBe('no-store');
+    const id = await create();
+    await say(id, { content: '@Claude 請回覆', senderId: 'boss', needsDecision: true });
+    const fresh = await handleGetRoom(new Request(URL_BASE + '?meeting=' + id + '&_ts=2'), user, {}, deps());
+    expect(fresh.headers.get('cache-control')).toBe('no-store');
+    const data = ((await fresh.json()) as { data: MeetingRoomData }).data;
+    expect(data.meetings).toHaveLength(1);
+    expect(data.active?.messages.at(-1)?.content).toBe('@Claude 請回覆');
+    expect(data.active?.unread).toContain('claude');
+    expect(data.pendingDecisions).toBe(1);
+    expect(data.active?.receipts.find((r) => r.memberId === 'boss')?.lastReadSeq).toBe(1);
+  });
+
   it('開會標題必填；編號撞到會重試', async () => {
     for (const body of [{}, { title: '  ' }, { title: '字'.repeat(121) }, { title: 'a', topic: 5 }]) expect((await handleCreateMeeting(req(body), user, {}, deps())).status).toBe(400);
     suffix = ['AB12', 'AB12', 'CD34'];
