@@ -9,7 +9,7 @@ import { EmptyState, LoadingState } from '../components/ui';
 import { askDeepSeek, closeMeeting, createMeeting, fetchRoom, markRead, postMessage, replyToDecision, resolveDecision, type ApiResult } from '../meeting/client';
 import {
   ACTIVE_MINUTES, isRecentlyActive, MCP_MEETING_PATH, MEETING_AI_MEMBERS, MEETING_MEMBERS, MEETING_TEXT_MAX, MEETING_TITLE_MAX, MEETING_TOPIC_MAX,
-  memberById, memberName, MESSAGE_PAGE_SIZE, summonNote, summonPrompt, taipeiTime, truncate, unreadLabel,
+  MENTION_LABEL, mentionInsert, memberById, memberName, MESSAGE_PAGE_SIZE, parseMentions, splitMentionParts, summonNote, summonPrompt, taipeiTime, truncate, unreadLabel,
   type Meeting, type MeetingAiId, type MeetingMember, type MeetingMessage, type MeetingRoomData,
 } from '../meeting/model';
 import '../meeting/meeting.css';
@@ -29,14 +29,21 @@ function useMeetingRoom() {
   const selectedRef = useRef<string | null>(null);
   const [data, setData] = useState<MeetingRoomData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const latest = useRef(0);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (manual = false) => {
     const ticket = ++latest.current;
     const result = await fetchRoom(selectedRef.current);
     if (ticket !== latest.current) return; // 較舊的回應不蓋掉較新的畫面
-    if (result.ok) { setData(result.data); setError(null); } else setError(result.message);
+    if (result.ok) { setData(result.data); setError(null); }
+    else setError(manual ? ('重新整理失敗：' + result.message) : result.message);
   }, []);
+
+  const refreshNow = useCallback(async () => {
+    setRefreshing(true);
+    try { await load(true); } finally { setRefreshing(false); }
+  }, [load]);
 
   useEffect(() => {
     let lastUsed = Date.now();
@@ -57,7 +64,7 @@ function useMeetingRoom() {
   }, [load, selected]);
 
   const select = useCallback((id: string) => { selectedRef.current = id; setSelected(id); }, []);
-  return { data, error, select, reload: load };
+  return { data, error, refreshing, select, reload: load, refreshNow };
 }
 
 const DESKTOP = '(min-width: 1024px)';
@@ -319,7 +326,7 @@ function Message({ message, busy, act }: { message: MeetingMessage; busy: boolea
       <Avatar member={memberById(message.senderId)} />
       <div>
         <p className="meetMsgHead"><span>#{message.seq}</span><strong>{message.senderName}</strong>{message.roleLabel.endsWith('老闆代貼') && <small>老闆代貼</small>}<time dateTime={message.createdAt} title={taipeiTime(message.createdAt) + '（台北時間）'}>{taipeiTime(message.createdAt).slice(5)}</time></p>
-        <p className="meetMsgBody">{message.content}</p>
+        <p className="meetMsgBody"><MessageBody content={message.content} /></p>
         {message.needsDecision && (
           <p className="meetDecision">
             <span className={resolved ? 'meetTag open' : 'meetTag wait'}>{resolved ? '已拍板' : '待老闆拍板'}</span>
@@ -334,13 +341,45 @@ function Message({ message, busy, act }: { message: MeetingMessage; busy: boolea
   );
 }
 
-function Composer({ meeting, busy, act, onSent }: { meeting: Meeting; busy: boolean; act: Act; onSent: () => void }) {
+function MessageBody({ content }: { content: string }) {
+  return (
+    <>
+      {splitMentionParts(content).map((part, index) => (
+        part.type === 'mention'
+          ? <span key={index} className="meetMention" data-testid={'mention-' + part.memberId}>@{MENTION_LABEL[part.memberId]}</span>
+          : <span key={index}>{part.value}</span>
+      ))}
+    </>
+  );
+}
+
+function Composer({ meeting, busy, act, onSent }: { meeting: Meeting; busy: boolean; act: Act; onSent: (posted: { content: string; senderId: string }) => void }) {
   const [content, setContent] = useState('');
   const [needsDecision, setNeedsDecision] = useState(false);
   const [senderId, setSenderId] = useState('boss');
+  const box = useRef<HTMLTextAreaElement>(null);
+  const insertMention = (id: MeetingAiId) => {
+    const token = mentionInsert(id);
+    const el = box.current;
+    const start = el?.selectionStart ?? content.length;
+    const end = el?.selectionEnd ?? content.length;
+    const next = content.slice(0, start) + token + content.slice(end);
+    if (next.length > MEETING_TEXT_MAX) return;
+    setContent(next);
+    requestAnimationFrame(() => {
+      if (!box.current) return;
+      const pos = start + token.length;
+      box.current.focus();
+      box.current.setSelectionRange(pos, pos);
+    });
+  };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (await act(postMessage(meeting.id, { content, needsDecision, senderId }), '已送出。')) { setContent(''); setNeedsDecision(false); setSenderId('boss'); onSent(); }
+    const posted = { content, senderId };
+    const askDeepSeekNow = senderId === 'boss' && parseMentions(content).includes('deepseek');
+    if (await act(postMessage(meeting.id, { content, needsDecision, senderId }), askDeepSeekNow ? '已送出，正在請 DeepSeek 回覆…' : '已送出。')) {
+      setContent(''); setNeedsDecision(false); setSenderId('boss'); onSent(posted);
+    }
   };
   return (
     <form className="meetComposer" onSubmit={(e) => void submit(e)}>
@@ -350,16 +389,23 @@ function Composer({ meeting, busy, act, onSent }: { meeting: Meeting; busy: bool
         </select>
         <label className="meetCheck"><input type="checkbox" checked={needsDecision} onChange={(e) => setNeedsDecision(e.target.checked)} data-testid="needs-decision" />標記為待拍板</label>
       </div>
+      <div className="meetMentions" role="group" aria-label="點名 AI 回覆">
+        {MEETING_AI_MEMBERS.map((m) => (
+          <button key={m.id} type="button" className="secondaryButton" disabled={busy} onClick={() => insertMention(m.id)} data-testid={'mention-insert-' + m.id} aria-label={'插入 @' + MENTION_LABEL[m.id]}>
+            @{MENTION_LABEL[m.id]}
+          </button>
+        ))}
+      </div>
       <div className="meetComposerRow">
         {/* 送出期間鎖住輸入，免得成功後清空時把剛打的字一起清掉。 */}
-        <textarea rows={2} readOnly={busy} value={content} onChange={(e) => setContent(e.target.value)} maxLength={MEETING_TEXT_MAX} placeholder="輸入要說的話或回報內容" aria-label="發言內容" data-testid="message-input" />
+        <textarea ref={box} rows={2} readOnly={busy} value={content} onChange={(e) => setContent(e.target.value)} maxLength={MEETING_TEXT_MAX} placeholder="輸入要說的話，或點上面的 @ 請指定 AI 回覆" aria-label="發言內容" data-testid="message-input" />
         <button type="submit" className="primary meetBlue" disabled={busy || !content.trim()} data-testid="send-message">送出</button>
       </div>
     </form>
   );
 }
 
-function Thread({ active, busy, act, reload, hidden }: { active: Active; busy: boolean; act: Act; reload: () => Promise<void>; hidden: boolean }) {
+function Thread({ active, busy, act, reload, hidden, onPosted }: { active: Active; busy: boolean; act: Act; reload: (manual?: boolean) => Promise<void>; hidden: boolean; onPosted: (posted: { content: string; senderId: string }) => void }) {
   const { meeting, messages, receipts } = active;
   const list = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -394,13 +440,13 @@ function Thread({ active, busy, act, reload, hidden }: { active: Active; busy: b
         <div ref={end} className="meetEnd" />
       </div>
       {away && <button type="button" className="secondaryButton meetJump" onClick={() => setAway(false)}>看最新發言 ↓</button>}
-      {meeting.status === 'open' ? <Composer meeting={meeting} busy={busy} act={act} onSent={() => setAway(false)} /> : <p className="muted meetClosed">這場會議已經關閉，不能再發言。待拍板的事仍可以拍板。</p>}
+      {meeting.status === 'open' ? <Composer meeting={meeting} busy={busy} act={act} onSent={(posted) => { setAway(false); onPosted(posted); }} /> : <p className="muted meetClosed">這場會議已經關閉，不能再發言。待拍板的事仍可以拍板。</p>}
     </section>
   );
 }
 
 export function MeetingPage() {
-  const { data, error, select, reload } = useMeetingRoom();
+  const { data, error, refreshing, select, reload, refreshNow } = useMeetingRoom();
   const desktop = useIsDesktop();
   const [chosenTab, setTab] = useState<Tab>('table');
   const [dialog, setDialog] = useState<'new' | 'close' | null>(null);
@@ -444,13 +490,18 @@ export function MeetingPage() {
   };
   const openDialog = (which: 'new' | 'close') => { setNotice(null); setDialog(which); };
   const openMeeting = (id: string) => { select(id); setTab('thread'); };
-  const speakDeepSeek = async () => {
+  const speakDeepSeek = async (force = false) => {
     const meeting = data?.active?.meeting;
-    if (!meeting || meeting.status !== 'open' || busy) return;
+    if (!meeting || meeting.status !== 'open' || speaking) return;
+    if (!force && busy) return;
     setSpeaking(true);
     setTab('thread');
     await act(askDeepSeek(meeting.id), 'DeepSeek 已讀完這場會議並發言。');
     setSpeaking(false);
+  };
+  const onPosted = (posted: { content: string; senderId: string }) => {
+    // 送出當下 busy 可能還是 true，點名 DeepSeek 時仍要接著請它回覆。
+    if (posted.senderId === 'boss' && parseMentions(posted.content).includes('deepseek')) void speakDeepSeek(true);
   };
 
   const active = data?.active ?? null;
@@ -474,12 +525,14 @@ export function MeetingPage() {
             {speaking ? 'DeepSeek 思考中…' : '讓 DeepSeek 發言'}
           </button>
           <button type="button" className="secondaryButton" disabled={!canClose} onClick={() => openDialog('close')} data-testid="open-close">關閉會議</button>
-          <button type="button" className="secondaryButton" onClick={() => void reload()} aria-label="重新整理" data-testid="reload-meeting"><RefreshCw size={16} aria-hidden="true" /><span>重新整理</span></button>
+          <button type="button" className={'secondaryButton' + (refreshing ? ' spin' : '')} disabled={refreshing} onClick={() => void refreshNow()} aria-label={refreshing ? '重新整理中' : '重新整理'} aria-busy={refreshing} data-testid="reload-meeting"><RefreshCw size={16} aria-hidden="true" /><span>{refreshing ? '重新整理中…' : '重新整理'}</span></button>
         </div>
       </header>
       {error && (
         <p className="meetNotice bad" role="alert" data-testid="meeting-error">
-          {data ? '更新失敗，下面是 ' + taipeiTime(data.serverTime) + '（台北時間）的資料：' : '讀不到會議室：'}{error}
+          {error.startsWith('重新整理失敗')
+            ? error.replace(/。$/, '') + (data ? '。下面是 ' + taipeiTime(data.serverTime) + '（台北時間）的資料。' : '')
+            : (data ? '更新失敗，下面是 ' + taipeiTime(data.serverTime) + '（台北時間）的資料：' : '讀不到會議室：') + error}
         </p>
       )}
       <Kpis data={data} />
@@ -499,7 +552,7 @@ export function MeetingPage() {
               : <EmptyState title="目前沒有進行中的會議">按上面的「開新會議」就能開始。</EmptyState>}
           </section>
           {active
-            ? <Thread key={active.meeting.id} active={active} busy={busy} act={act} reload={reload} hidden={tab !== 'thread'} />
+            ? <Thread key={active.meeting.id} active={active} busy={busy} act={act} reload={reload} hidden={tab !== 'thread'} onPosted={onPosted} />
             : <section className="meetPanel" role="tabpanel" aria-label="對話" hidden={tab !== 'thread'}><p className="muted meetClosed">開會後，對話會出現在這裡。</p></section>}
           <Decisions data={data} busy={busy} act={act} onSelect={openMeeting} hidden={tab !== 'decisions'} />
         </div>

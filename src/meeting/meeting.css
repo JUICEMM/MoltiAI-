@@ -94,13 +94,16 @@
 .meetMsgHead span, .meetMsgHead time { color: var(--text-muted); font-size: 12px; }
 .meetMsgHead time { margin-left: auto; }
 .meetMsgBody { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.meetMention { display: inline-flex; align-items: center; margin: 0 2px; padding: 0 7px; border-radius: 999px; background: #1d3a6e; color: #d6e6ff; font-weight: 700; font-size: 12px; white-space: nowrap; }
 .meetDecision { display: flex; align-items: center; gap: 8px; }
 .meetReply { display: flex; align-items: center; gap: 6px; }
 .meetReply input { flex: 1; min-width: 0; }
 .meetReply button { flex: none; white-space: nowrap; }
 .meetEnd { height: 1px; }
 .meetPage .meetJump { position: absolute; right: 16px; bottom: 132px; z-index: 2; font-size: 13px; }
-.meetComposer { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; border-top: 1px solid var(--border); padding: 8px 12px 12px; }
+.meetComposer { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; border-top: 1px solid var(--border); padding: 8px 12px 12px; }
+.meetMentions { display: flex; flex-wrap: wrap; gap: 4px; }
+.meetPage .meetMentions button { min-height: 28px; min-width: 0; padding: 0 8px; font-size: 12px; font-weight: 700; }
 .meetComposerRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .meetComposerRow select { flex: 0 1 220px; font-size: 14px; }
 .meetComposerRow > button { flex: none; align-self: stretch; }
@@ -144,6 +147,7 @@
   .meetActions button:last-child span { display: none; }
   .meetActions .meetDeepseekSpeak { padding: 0 8px; font-size: 13px; }
   .meetComposerRow select { flex-basis: 150px; }
+  .meetPage .meetMentions button { min-height: 26px; padding: 0 6px; }
 }
 @media (max-width: 1023px) {
   .meetPage { padding: 8px 12px; gap: 7px; min-height: 0; }
@@ -202,6 +206,7 @@
   .meetActions button { padding: 0 5px; font-size: 12px; }
   .meetTabs button { font-size: 11px; }
   .meetSummon > button { font-size: 11px; }
+  .meetPage .meetMentions button { min-height: 28px; padding: 0 6px; font-size: 11px; }
   .meetReply { flex-wrap: wrap; }
   .meetReply button { width: 100%; }
 }

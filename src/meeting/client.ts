@@ -8,7 +8,12 @@ async function call<T>(path: string, init?: { method: string; body: unknown }): 
     const res = await fetch('/api/v2/meetings' + path, {
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: { accept: 'application/json', ...(init ? { 'content-type': 'application/json' } : {}) },
+      headers: {
+        accept: 'application/json',
+        'cache-control': 'no-cache',
+        pragma: 'no-cache',
+        ...(init ? { 'content-type': 'application/json' } : {}),
+      },
       ...(init ? { method: init.method, body: JSON.stringify(init.body) } : {}),
     });
     const body = (await res.json().catch(() => null)) as { ok?: boolean; data?: T; error?: { message?: string } } | null;
@@ -22,7 +27,15 @@ async function call<T>(path: string, init?: { method: string; body: unknown }): 
 
 const post = <T,>(path: string, body: unknown) => call<T>(path, { method: 'POST', body });
 
-export const fetchRoom = (meetingId: string | null) => call<MeetingRoomData>(meetingId ? '?meeting=' + encodeURIComponent(meetingId) : '');
+/** 每次重讀都帶時間戳，避免瀏覽器或中間層重用舊的會議列表與發言。 */
+export function roomRequestPath(meetingId: string | null, now = Date.now()): string {
+  const params = new URLSearchParams();
+  if (meetingId) params.set('meeting', meetingId);
+  params.set('_ts', String(now));
+  return '?' + params.toString();
+}
+
+export const fetchRoom = (meetingId: string | null) => call<MeetingRoomData>(roomRequestPath(meetingId));
 export const createMeeting = (title: string, topic: string) => post<{ meeting: Meeting }>('', { title, topic });
 export const postMessage = (id: string, body: { content: string; needsDecision: boolean; senderId: string }) => post<unknown>('/' + id + '/messages', body);
 export const askDeepSeek = (id: string) => post<{ message: unknown; room: MeetingRoomData | null }>('/' + id + '/deepseek', {});

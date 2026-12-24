@@ -59,8 +59,16 @@ describe('/api/mcp/meeting', () => {
     expect(state.messages[0].created_at).toBe('2026/12/23 18:05（台北時間）');
     expect(state.unread_members.map((m) => m.member_id)).toEqual(['boss', 'grok', 'chatgpt', 'gemini', 'copilot', 'deepseek']);
     expect(state.unresolved_decisions.map((m) => m.seq)).toEqual([1]);
+    expect(state.messages.every((m) => Array.isArray((m as { mentions?: unknown }).mentions))).toBe(true);
     expect(await ok('get_meeting_state', { meeting_id: ID, after_seq: 1 })).toMatchObject({ omitted_older_messages: 0, messages: [{ seq: 2 }] });
     expect(await ok('get_meeting_state', { meeting_id: ID, limit: 1 })).toMatchObject({ omitted_older_messages: 1, messages: [{ seq: 2 }] });
+  });
+
+  it('get_meeting_state 會列出被 @ 的成員，方便被點名的 AI 回覆', async () => {
+    await ok('post_meeting_message', { meeting_id: ID, member_id: 'grok', content: '@Claude @DeepSeek 請各自回覆' });
+    const state = await ok('get_meeting_state') as unknown as { messages: { mentions: string[] }[]; mentioned_messages: { seq: number; mentions: string[] }[] };
+    expect(state.messages[0].mentions).toEqual(['claude', 'deepseek']);
+    expect(state.mentioned_messages).toEqual([{ seq: 1, mentions: ['claude', 'deepseek'], content: '@Claude @DeepSeek 請各自回覆' }]);
   });
 
   it('不能冒充老闆或用未知成員', async () => {

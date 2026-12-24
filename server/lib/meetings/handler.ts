@@ -53,7 +53,12 @@ export const handleGetRoom = (request: Request, auth: Auth, env: Env, deps: Meet
     const id = new URL(request.url).searchParams.get('meeting');
     if (id && !MEETING_ID_PATTERN.test(id)) return notFound();
     const data = await loadRoom(client, id || null, deps);
-    return data ? jsonResponse(200, { ok: true, data }) : notFound();
+    return data ? jsonResponse(200, { ok: true, data }, {
+      pragma: 'no-cache',
+      expires: '0',
+      'cdn-cache-control': 'no-store',
+      'vercel-cdn-cache-control': 'no-store',
+    }) : notFound();
   });
 
 export const handleCreateMeeting = (request: Request, auth: Auth, env: Env, deps: MeetingDeps = {}) =>
