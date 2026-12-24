@@ -9,7 +9,7 @@ describe('會議室前端重讀', () => {
     expect(roomRequestPath('M-20261223-AB12', 22)).toBe('?meeting=M-20261223-AB12&_ts=22');
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({
       ok: true,
-      data: { meetings: [], active: null, pendingDecisions: 0, openTasks: 0, coordinator: { available: true, id: null }, serverTime: '2026-12-24T04:00:00.000Z' },
+      data: { meetings: [], active: null, pendingDecisions: 0, openTasks: 0, coordinator: { available: true, id: null }, aiStatus: {}, serverTime: '2026-12-24T04:00:00.000Z' },
     }), { status: 200, headers: { 'content-type': 'application/json' } }));
     vi.stubGlobal('fetch', fetchMock);
     const result = await fetchRoom('M-20261223-AB12');

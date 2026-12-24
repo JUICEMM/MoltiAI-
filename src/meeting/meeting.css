@@ -62,7 +62,13 @@
 .meetSeat { background: var(--surface-3); border: 1px solid var(--border); border-radius: 12px; padding: 9px 10px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 9px; align-items: center; min-width: 0; box-sizing: border-box; }
 .meetSeat > div { display: grid; gap: 1px; justify-items: start; min-width: 0; }
 .meetSeat strong, .meetSeat small, .meetBubble { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.meetSeat strong { font-size: 14px; }
+.meetSeat strong { font-size: 14px; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
+.meetLive { flex: none; font-size: 10px; font-weight: 700; line-height: 1.2; padding: 0 5px; border-radius: 999px; background: var(--surface-3); color: var(--text-muted); }
+.meetLive.on { background: #12351f; color: var(--success); }
+.meetSpeakPick { grid-column: 1 / -1; display: flex; gap: 6px; }
+.meetSpeakPick select, .meetSpeakSelect { min-width: 0; font-size: 13px; }
+.meetSpeakPick .meetDeepseekSpeak { flex: 1; }
+.meetReplyLive { padding-block: 4px; }
 .meetSeat .meetRead { color: var(--success); }
 .meetHost { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 700; color: #201400; background: var(--warning); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
 .meetBubble { grid-column: 1 / -1; background: #22304a; border-radius: 3px 9px 9px; padding: 3px 8px; font-size: 12px; box-sizing: border-box; }
@@ -83,7 +89,7 @@
 .meetSummon { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .meetSummon > button { gap: 0; padding: 0 4px; font-size: 13px; white-space: nowrap; }
 .meetPage .meetDeepseekSpeak { background: #4338ca; }
-.meetSummon .meetDeepseekSpeak { grid-column: 1 / -1; }
+.meetSummon .meetSpeakPick { grid-column: 1 / -1; }
 
 /* ---------- 對話與決議 ---------- */
 .meetThread { display: grid; gap: 10px; }
@@ -103,7 +109,7 @@
 .meetPage .meetJump { position: absolute; right: 16px; bottom: 132px; z-index: 2; font-size: 13px; }
 .meetComposer { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; border-top: 1px solid var(--border); padding: 8px 12px 12px; }
 .meetMentions { display: flex; flex-wrap: wrap; gap: 4px; }
-.meetPage .meetMentions button { min-height: 28px; min-width: 0; padding: 0 8px; font-size: 12px; font-weight: 700; }
+.meetPage .meetMentions button { min-height: 28px; min-width: 0; padding: 0 8px; font-size: 12px; font-weight: 700; gap: 4px; }
 .meetComposerRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .meetComposerRow select { flex: 0 1 220px; font-size: 14px; }
 .meetComposerRow > button { flex: none; align-self: stretch; }

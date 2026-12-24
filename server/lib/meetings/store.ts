@@ -9,8 +9,9 @@ import { countOpenBoardTasks, ensureBoardTasksTable } from '../../../services/db
 import { countPendingDecisions, ensureMeetingTables, getMeeting, insertMeeting, listMeetings, listMessages, listReceipts } from '../../../services/db/meetings';
 import { isCoordinatorId, normalizeAiId } from '../../../src/board/tasks';
 import { MESSAGE_PAGE_SIZE, unreadMembers, type Meeting, type MeetingRoomData } from '../../../src/meeting/model';
+import { getAiStatus } from './registry';
 
-export interface MeetingDeps { db?: DbAccess; now?: Date; random?: () => string }
+export interface MeetingDeps { db?: DbAccess; now?: Date; random?: () => string; fetchImpl?: typeof fetch }
 
 export const WORKSPACE = DEFAULT_WORKSPACE_ID;
 
@@ -73,7 +74,7 @@ async function readCoordinator(client: SqlClient): Promise<MeetingRoomData['coor
 }
 
 /** 指定會議時回那一場；沒有指定時回最近開的進行中會議。指定的會議不存在時回 null。 */
-export async function loadRoom(client: SqlClient, meetingId: string | null, deps: MeetingDeps): Promise<MeetingRoomData | null> {
+export async function loadRoom(client: SqlClient, meetingId: string | null, deps: MeetingDeps, env: Env = {}): Promise<MeetingRoomData | null> {
   const [meetings, pendingDecisions, openTasks, coordinator] = await Promise.all([
     listMeetings(client, WORKSPACE),
     countPendingDecisions(client, WORKSPACE),
@@ -83,7 +84,7 @@ export async function loadRoom(client: SqlClient, meetingId: string | null, deps
   const listed = meetings.find((m) => (meetingId ? m.id === meetingId : m.status === 'open')) ?? null;
   const meeting = listed ?? (meetingId ? await getMeeting(client, WORKSPACE, meetingId) : null);
   if (meetingId && !meeting) return null;
-  const base = { meetings, pendingDecisions, openTasks, coordinator, serverTime: (deps.now ?? new Date()).toISOString() };
+  const base = { meetings, pendingDecisions, openTasks, coordinator, aiStatus: getAiStatus(env), serverTime: (deps.now ?? new Date()).toISOString() };
   if (!meeting) return { ...base, active: null };
   const [messages, receipts] = await Promise.all([
     listMessages(client, WORKSPACE, meeting.id, MESSAGE_PAGE_SIZE),

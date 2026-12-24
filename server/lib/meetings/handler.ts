@@ -1,5 +1,5 @@
 // /api/v2/meetings/*：會議室頁面用的 API（需 Google 登入；寫入需同源，由 server/middleware/00.auth.ts 檢查）。
-// 除了老闆按下「讓 DeepSeek 發言」會呼叫站內 DeepSeek 以外，只寫本站資料庫，不會寄信、不會呼叫或喚醒任何 AI。
+// 老闆點名已設定的 Webhook AI 時，會在伺服器端叫醒對方；直接 API 的 AI 由 /respond 寫入回覆。不會寄信。
 
 import type { Principal } from '../auth/authorize';
 import type { Env } from '../auth/config';
@@ -7,6 +7,7 @@ import { errorResponse, jsonResponse } from '../http';
 import type { SqlClient } from '../../../services/db/client';
 import { closeMeeting, getMeeting, getMessage, insertMessage, markRead, setDecisionResolved } from '../../../services/db/meetings';
 import { MEETING_ID_PATTERN, MESSAGE_ID_PATTERN, memberById, validateConclusion, validateDecisionReply, validateMessage, validateNewMeeting, validateSeq } from '../../../src/meeting/model';
+import { collectPendingMentions, dispatchConfiguredWebhooks } from './mentions';
 import { createMeeting, DB_ERROR, loadRoom, logDbError, readyDb, WORKSPACE, type MeetingDeps } from './store';
 
 type Auth = Principal | null | undefined;
@@ -52,7 +53,7 @@ export const handleGetRoom = (request: Request, auth: Auth, env: Env, deps: Meet
   run(request, 'GET', auth, env, deps, async (client) => {
     const id = new URL(request.url).searchParams.get('meeting');
     if (id && !MEETING_ID_PATTERN.test(id)) return notFound();
-    const data = await loadRoom(client, id || null, deps);
+    const data = await loadRoom(client, id || null, deps, env);
     return data ? jsonResponse(200, { ok: true, data }, {
       pragma: 'no-cache',
       expires: '0',
@@ -78,7 +79,14 @@ export const handlePostMessage = (request: Request, id: string, auth: Auth, env:
     if (!member) return errorResponse(400, 'invalid_member', '請選擇會議室裡的成員。');
     const roleLabel = member.id === 'boss' ? member.role : member.role + '｜老闆代貼';
     const message = await insertMessage(client, WORKSPACE, id, { senderId: member.id, senderName: member.name, roleLabel, ...v.value });
-    return message ? jsonResponse(201, { ok: true, data: { message } }) : missingOrClosed(client, id);
+    if (!message) return missingOrClosed(client, id);
+    const pendingMentions = collectPendingMentions(member.id, v.value.content, env);
+    const meeting = await getMeeting(client, WORKSPACE, id);
+    if (meeting) {
+      try { await dispatchConfiguredWebhooks(client, meeting, message, pendingMentions, env, deps); }
+      catch (error) { console.error('[meetings] webhook dispatch failed:', error instanceof Error ? error.name : 'unknown'); }
+    }
+    return jsonResponse(201, { ok: true, data: { message, pendingMentions } });
   });
 
 /** 網頁只能替登入的老闆標已讀；AI 的已讀由它自己經 MCP 或發言更新。 */
@@ -131,5 +139,11 @@ export const handleReplyToDecision = (request: Request, id: string, msgId: strin
     }, { allowClosed: true });
     if (!reply) return (await getMeeting(client, WORKSPACE, id)) ? errorResponse(409, 'meeting_closed', '這場會議目前無法寫入回覆。') : notFound();
     const decision = await setDecisionResolved(client, WORKSPACE, id, msgId, true);
-    return jsonResponse(201, { ok: true, data: { message: reply, decision: decision ?? { ...target, decisionResolved: true } } });
+    const pendingMentions = collectPendingMentions(boss.id, v.value, env);
+    const meeting = await getMeeting(client, WORKSPACE, id);
+    if (meeting?.status === 'open') {
+      try { await dispatchConfiguredWebhooks(client, meeting, reply, pendingMentions, env, deps); }
+      catch (error) { console.error('[meetings] webhook dispatch failed:', error instanceof Error ? error.name : 'unknown'); }
+    }
+    return jsonResponse(201, { ok: true, data: { message: reply, decision: decision ?? { ...target, decisionResolved: true }, pendingMentions } });
   });

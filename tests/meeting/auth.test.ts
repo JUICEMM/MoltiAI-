@@ -11,11 +11,13 @@ import replyRoute from '../../server/api/v2/meetings/[id]/messages/[msgId]/reply
 import readRoute from '../../server/api/v2/meetings/[id]/read.post';
 import closeRoute from '../../server/api/v2/meetings/[id]/close.post';
 import deepseekRoute from '../../server/api/v2/meetings/[id]/deepseek.post';
+import respondRoute from '../../server/api/v2/meetings/[id]/respond.post';
 import mcpRoute from '../../server/api/mcp/meeting';
 import { SESSION_COOKIE } from '../../server/lib/auth/config';
 import { createSessionToken } from '../../server/lib/auth/session';
 import { handleGetRoom, handleReplyToDecision } from '../../server/lib/meetings/handler';
 import { handleDeepSeekSpeak } from '../../server/lib/meetings/deepseek';
+import { handleAiRespond } from '../../server/lib/meetings/respond';
 import { handleMcpMeeting } from '../../server/lib/meetings/mcp';
 
 // 測試專用的假權杖。
@@ -32,6 +34,7 @@ const ROUTES: [method: string, path: string][] = [
   ['POST', '/api/v2/meetings/M-20261223-AB12/read'],
   ['POST', '/api/v2/meetings/M-20261223-AB12/close'],
   ['POST', '/api/v2/meetings/M-20261223-AB12/deepseek'],
+  ['POST', '/api/v2/meetings/M-20261223-AB12/respond'],
   ['PATCH', '/api/v2/meetings/M-20261223-AB12/messages/1'],
   ['POST', '/api/v2/meetings/M-20261223-AB12/messages/1/reply'],
 ];
@@ -47,6 +50,7 @@ function app() {
   h3.post('/api/v2/meetings/:id/read', readRoute);
   h3.post('/api/v2/meetings/:id/close', closeRoute);
   h3.post('/api/v2/meetings/:id/deepseek', deepseekRoute);
+  h3.post('/api/v2/meetings/:id/respond', respondRoute);
   h3.all(MCP_PATH, mcpRoute);
   return h3;
 }
@@ -111,6 +115,7 @@ describe('會議室的登入與權杖保護', () => {
   it('就算繞過中介層，處理程式自己也會拒絕', async () => {
     expect((await handleGetRoom(new Request(ORIGIN + '/api/v2/meetings'), null, {})).status).toBe(401);
     expect((await handleDeepSeekSpeak(new Request(ORIGIN + '/api/v2/meetings/M-20261223-AB12/deepseek', { method: 'POST', body: '{}' }), 'M-20261223-AB12', null, {})).status).toBe(401);
+    expect((await handleAiRespond(new Request(ORIGIN + '/api/v2/meetings/M-20261223-AB12/respond', { method: 'POST', body: '{"aiId":"chatgpt"}' }), 'M-20261223-AB12', null, {})).status).toBe(401);
     expect((await handleReplyToDecision(new Request(ORIGIN + '/api/v2/meetings/M-20261223-AB12/messages/1/reply', { method: 'POST', body: '{"content":"x"}' }), 'M-20261223-AB12', '1', null, {})).status).toBe(401);
     expect((await handleMcpMeeting(new Request(ORIGIN + MCP_PATH, { method: 'POST', body: ping }), {})).status).toBe(401);
   });

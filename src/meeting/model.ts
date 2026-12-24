@@ -137,6 +137,13 @@ export interface MeetingMessage {
 
 export interface MeetingReceipt { memberId: string; lastReadSeq: number; lastActiveAt: string }
 
+export type AiReplyMode = 'api' | 'webhook' | 'unconfigured';
+export interface AiReadiness { configured: boolean; mode: AiReplyMode }
+export type AiStatusMap = Record<MeetingAiId, AiReadiness>;
+export interface PendingMention { aiId: MeetingAiId; configured: boolean; mode: AiReplyMode }
+
+export const emptyAiStatus = (): AiStatusMap => Object.fromEntries(MEETING_AI_MEMBERS.map((m) => [m.id, { configured: false, mode: 'unconfigured' as const }])) as AiStatusMap;
+
 export interface MeetingRoomData {
   meetings: Meeting[];
   active: { meeting: Meeting; messages: MeetingMessage[]; receipts: MeetingReceipt[]; unread: MeetingMemberId[] } | null;
@@ -146,6 +153,8 @@ export interface MeetingRoomData {
   openTasks: number | null;
   /** 主持人設定；讀不到時 available 為 false。 */
   coordinator: { available: boolean; id: MeetingAiId | null };
+  /** 各 AI 是否已設定站內即時回覆。只有布林與模式，不含金鑰。 */
+  aiStatus: AiStatusMap;
   serverTime: string;
 }
 
@@ -254,15 +263,15 @@ export const truncate = (text: string, max: number): string => {
 
 export const MCP_MEETING_PATH = '/api/mcp/meeting';
 
-/** 每位 AI 進場的方式。按鈕只會複製內容，任何一位都不會被自動喚醒。 */
+/** 每位 AI 進場的方式。已設定即時回覆時，老闆 @ 點名就會直接回；還沒設定時仍可用 MCP 或叫人過來。 */
 const SUMMON_NOTES: Record<MeetingAiId, string> = {
-  grok: '金總經理（Grok Bot）可以用自訂 MCP 連線進場，排程工作也能用。要先照設定文件接好。',
-  chatgpt: 'Codex 可以用 MCP 進場，要先照設定文件接好。ChatGPT 網頁版不能填固定權杖，請貼上內容，再把回覆代貼回來。',
-  claude: 'Claude Code 可以用 MCP 進場，要先照設定文件接好。網頁版請貼上內容，再把回覆代貼回來。',
-  gemini: 'Gemini CLI 可以用 MCP 進場，要先照設定文件接好。網頁版請貼上內容，再把回覆代貼回來。',
-  muse: '探吉可以用「自訂連接器」接上 MCP，要先照設定文件接好；權杖只填在它的安全憑證視窗，不要貼在對話裡。還沒接好時，請貼上內容，再把回覆代貼回來。',
-  copilot: '要透過 Copilot Studio 才能接 MCP，請照設定文件設定。一般的 M365 Copilot 對話沒有填 MCP 網址的地方，請貼上內容，再把回覆代貼回來。',
-  deepseek: 'DeepSeek 不能直接連 MCP。可按「讓 DeepSeek 發言」，由站內 DeepSeek 讀這場會議並直接回覆；也可以把內容貼到站內的 DeepSeek 工作台，再把回覆代貼回來。',
+  grok: '金總經理（Grok Bot）可以用自訂 MCP 連線進場，排程工作也能用。若已設定會議室 Webhook，老闆 @ 點名就會立刻叫醒。',
+  chatgpt: '若已設定 OpenAI 金鑰，老闆 @ChatGPT 會由站內直接回覆。否則 Codex 可以用 MCP 進場；網頁版請貼上內容，再把回覆代貼回來。',
+  claude: '若已設定 Anthropic 金鑰，老闆 @Claude 會由站內直接回覆。否則 Claude Code 可以用 MCP 進場；網頁版請貼上內容，再把回覆代貼回來。',
+  gemini: '若已設定 Gemini 金鑰，老闆 @Gemini 會由站內直接回覆。否則 Gemini CLI 可以用 MCP 進場；網頁版請貼上內容，再把回覆代貼回來。',
+  muse: '若已設定探吉 Webhook 或 API，老闆 @探吉 會立刻叫醒或由站內回覆。否則可用 MCP 自訂連接器；還沒接好時，請貼上內容，再把回覆代貼回來。',
+  copilot: '若已設定 Copilot 服務或 API，老闆 @Copilot 會由站內直接回覆。否則要透過 Copilot Studio 接 MCP；一般對話請貼上內容，再把回覆代貼回來。',
+  deepseek: 'DeepSeek 不能直接連 MCP。可按「讓 DeepSeek 發言」或 @DeepSeek，由站內 DeepSeek 讀這場會議並直接回覆。',
 };
 export const summonNote = (id: MeetingAiId): string => SUMMON_NOTES[id];
 
