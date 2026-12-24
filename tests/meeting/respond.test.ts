@@ -5,7 +5,7 @@ import { handleAiRespond } from '../../server/lib/meetings/respond';
 import { signMeetingWebhook } from '../../server/lib/meetings/hmac';
 import { collectPendingMentions } from '../../server/lib/meetings/mentions';
 import { aiReadiness, getAiStatus } from '../../server/lib/meetings/registry';
-import { OPENAI_CHAT_URL } from '../../server/lib/meetings/providers';
+import { ANTHROPIC_MESSAGES_URL, OPENAI_CHAT_URL } from '../../server/lib/meetings/providers';
 import type { MeetingRoomData } from '../../src/meeting/model';
 import { FakeDb } from '../helpers/fake-db';
 import { MemoryMeetingDb } from '../helpers/memory-meeting-db';
@@ -15,6 +15,11 @@ const URL_BASE = 'http://127.0.0.1/api/v2/meetings';
 const OPENAI_KEY = 'test-openai-key-not-a-real-secret';
 const GROK_SECRET = 'test-grok-webhook-secret-not-real';
 const GROK_URL = 'https://example.test/grok-meeting';
+const MUSE_SECRET = 'test-muse-webhook-secret-not-real';
+const MUSE_URL = 'https://example.test/muse-meeting';
+const ANTHROPIC_KEY = 'test-anthropic-key-not-a-real-secret';
+const GEMINI_KEY = 'test-gemini-key-not-a-real-secret';
+const MUSE_API_KEY = 'test-muse-api-key-not-a-real-secret';
 
 let mem: MemoryMeetingDb;
 let budget: FakeDb;
@@ -56,6 +61,8 @@ describe('七位 AI 即時回覆', () => {
     expect(aiReadiness(env, 'chatgpt')).toEqual({ configured: true, mode: 'api' });
     expect(aiReadiness(env, 'grok')).toEqual({ configured: true, mode: 'webhook' });
     expect(aiReadiness(env, 'claude')).toEqual({ configured: false, mode: 'unconfigured' });
+    expect(aiReadiness({ MUSE_WEBHOOK_URL: MUSE_URL }, 'muse')).toEqual({ configured: false, mode: 'unconfigured' });
+    expect(aiReadiness({ MUSE_WEBHOOK_URL: MUSE_URL, MUSE_WEBHOOK_SECRET: MUSE_SECRET }, 'muse')).toEqual({ configured: true, mode: 'webhook' });
     expect(JSON.stringify(getAiStatus(env))).not.toMatch(/test-openai|secret|example\.test/);
   });
 
@@ -158,6 +165,85 @@ describe('七位 AI 即時回覆', () => {
     const header = signMeetingWebhook(GROK_SECRET, body, 1_700_000_000);
     const v1 = createHmac('sha256', GROK_SECRET).update('1700000000.' + body).digest('hex');
     expect(header).toBe('t=1700000000,v1=' + v1);
+  });
+
+  it('一鍵請金總經理發言不必帶 triggerMessageId，會送手動叫醒並回 202', async () => {
+    const id = await create();
+    const fetchImpl = vi.fn(async (_input, init) => {
+      const raw = JSON.parse(String(init?.body)) as { triggerMessageId: string; content: string; senderId: string };
+      expect(raw.senderId).toBe('boss');
+      expect(raw.content).toBe('老闆點名請你立即發言');
+      expect(raw.triggerMessageId).toMatch(/^manual-\d+$/);
+      return new Response('{}', { status: 202 });
+    }) as unknown as typeof fetch;
+    const res = await respond(id, { aiId: 'grok' }, { GROK_MEETING_WEBHOOK_URL: GROK_URL, GROK_MEETING_WEBHOOK_SECRET: GROK_SECRET }, fetchImpl);
+    expect(res.status).toBe(202);
+    expect(await res.json()).toMatchObject({ data: { status: 'dispatched', aiId: 'grok' } });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('探吉 Webhook 必須有簽名密鑰，且只送 X-MoltiAI-Signature、不把密鑰放進 Bearer', async () => {
+    const id = await create();
+    const unsigned = await respond(id, { aiId: 'muse' }, { MUSE_WEBHOOK_URL: MUSE_URL }, vi.fn() as unknown as typeof fetch);
+    expect(unsigned.status).toBe(503);
+    const fetchImpl = vi.fn(async (_input, init) => {
+      const headers = new Headers(init?.headers);
+      expect(headers.get('X-MoltiAI-Signature')).toMatch(/^t=\d+,v1=[0-9a-f]+$/);
+      expect(headers.get('authorization')).toBeNull();
+      expect(JSON.stringify([...headers.entries()])).not.toContain(MUSE_SECRET);
+      return new Response('{}', { status: 202 });
+    }) as unknown as typeof fetch;
+    const res = await respond(id, { aiId: 'muse' }, { MUSE_WEBHOOK_URL: MUSE_URL, MUSE_WEBHOOK_SECRET: MUSE_SECRET }, fetchImpl);
+    expect(res.status).toBe(202);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('Claude 與探吉 API 會先過預算護欄', async () => {
+    const id = await create();
+    const claudeFetch = vi.fn(async (input) => {
+      expect(String(input)).toBe(ANTHROPIC_MESSAGES_URL);
+      return new Response(JSON.stringify({ content: [{ type: 'text', text: '{"content":"Claude 已讀。","needsDecision":false}' }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    expect((await respond(id, { aiId: 'claude' }, { ANTHROPIC_API_KEY: ANTHROPIC_KEY }, claudeFetch)).status).toBe(201);
+    expect(budget.audit[0]).toMatchObject({ services: ['anthropic'], status: 'succeeded' });
+
+    const museFetch = vi.fn(async (input) => {
+      expect(String(input)).toBe('https://muse.example.test/chat/completions');
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"content":"探吉已讀。","needsDecision":false}' } }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    expect((await respond(id, { aiId: 'muse' }, { MUSE_API_BASE_URL: 'https://muse.example.test', MUSE_API_KEY: MUSE_API_KEY }, museFetch)).status).toBe(201);
+    expect(budget.audit[1]).toMatchObject({ services: ['muse'], status: 'succeeded' });
+  });
+
+  it('超過 2 分鐘仍停在 claimed 的佔位可以重搶', async () => {
+    const id = await create();
+    const posted = await post(id, { content: '@ChatGPT 請整理', senderId: 'boss' }, { OPENAI_API_KEY: OPENAI_KEY });
+    const triggerId = ((await posted.json()) as { data: { message: { id: string } } }).data.message.id;
+    mem.aiReplies.push({ workspace_id: 'moltiai', meeting_id: id, trigger_message_id: triggerId, ai_id: 'chatgpt', status: 'claimed', reply_message_id: null, updated_at: '2026-12-23T10:02:00.000Z' });
+    const fetchImpl = openaiFetch('{"content":"重試成功","needsDecision":false}');
+    const res = await respond(id, { aiId: 'chatgpt', triggerMessageId: triggerId }, { OPENAI_API_KEY: OPENAI_KEY }, fetchImpl);
+    expect(res.status).toBe(201);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('Copilot 一鍵發言若服務回 202，也回 dispatched 而不是 502', async () => {
+    const id = await create();
+    const fetchImpl = vi.fn(async () => new Response('', { status: 202 })) as unknown as typeof fetch;
+    const res = await respond(id, { aiId: 'copilot' }, { COPILOT_SERVICE_URL: 'https://example.test/copilot', COPILOT_SERVICE_TOKEN: 'test-copilot-token' }, fetchImpl);
+    expect(res.status).toBe(202);
+    expect(await res.json()).toMatchObject({ data: { status: 'dispatched', aiId: 'copilot' } });
+  });
+
+  it('Gemini 用 systemInstruction，不把系統提示拼進使用者內容', async () => {
+    const id = await create();
+    const fetchImpl = vi.fn(async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as { systemInstruction?: { parts?: { text?: string }[] }; contents?: { parts?: { text?: string }[] }[] };
+      expect(body.systemInstruction?.parts?.[0]?.text).toContain('台灣繁體中文');
+      expect(body.contents?.[0]?.parts?.[0]?.text).toContain('本週分工');
+      expect(body.contents?.[0]?.parts?.[0]?.text).not.toContain('台灣繁體中文');
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"content":"Gemini 已讀。","needsDecision":false}' }] } }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    expect((await respond(id, { aiId: 'gemini' }, { GEMINI_API_KEY: GEMINI_KEY }, fetchImpl)).status).toBe(201);
   });
 
   it('未登入不能叫 AI 回覆', async () => {

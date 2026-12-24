@@ -15,7 +15,7 @@ import {
 } from '../../../src/meeting/model';
 import {
   buildMeetingSystemPrompt, buildMeetingUserPrompt, dispatchMeetingWebhook, generateApiReply,
-  mentionEvent, ProviderError, WEBHOOK_TIMEOUT_MS,
+  manualMentionEvent, mentionEvent, ProviderError, WEBHOOK_TIMEOUT_MS,
 } from './providers';
 import { aiReadiness, isMeetingAiId, unconfiguredMessage } from './registry';
 import { DB_ERROR, loadRoom, logDbError, readyDb, WORKSPACE, type MeetingDeps } from './store';
@@ -36,6 +36,8 @@ const BUDGET_SERVICE: Partial<Record<MeetingAiId, ServiceId>> = {
   deepseek: 'deepseek',
   chatgpt: 'openai',
   gemini: 'gemini',
+  claude: 'anthropic',
+  muse: 'muse',
   copilot: 'copilot-service',
 };
 
@@ -106,7 +108,7 @@ async function respond(
   if (triggerMessageId) {
     trigger = await getMessage(client, WORKSPACE, id, triggerMessageId);
     if (!trigger) return errorResponse(404, 'message_not_found', '找不到這則觸發發言。');
-    const claim = await claimAiReply(client, WORKSPACE, id, triggerMessageId, aiId);
+    const claim = await claimAiReply(client, WORKSPACE, id, triggerMessageId, aiId, deps.now ?? new Date());
     if (!claim.claimed) {
       return jsonResponse(200, { ok: true, data: { status: alreadyStatus(claim.existing.status), aiId, triggerMessageId } });
     }
@@ -118,16 +120,14 @@ async function respond(
 
   try {
     if (readiness.mode === 'webhook') {
-      if (!trigger) {
-        await release();
-        return errorResponse(400, 'trigger_required', 'Webhook 回覆需要指定觸發發言。');
-      }
-      const result = await dispatchMeetingWebhook(env, aiId, mentionEvent(meeting, trigger, deps.now ?? new Date()), deps.fetchImpl ?? fetch, WEBHOOK_TIMEOUT_MS, deps.now ?? new Date());
+      const now = deps.now ?? new Date();
+      const payload = trigger ? mentionEvent(meeting, trigger, now) : manualMentionEvent(meeting, now);
+      const result = await dispatchMeetingWebhook(env, aiId, payload, deps.fetchImpl ?? fetch, WEBHOOK_TIMEOUT_MS, now);
       if (!result.ok) {
         await release();
         return errorResponse(502, 'ai_unavailable', (memberById(aiId)?.shortName ?? aiId) + ' 沒有完成這次叫醒，請稍後再試。');
       }
-      await finishAiReply(client, WORKSPACE, id, trigger.id, aiId, 'dispatched', null);
+      if (trigger) await finishAiReply(client, WORKSPACE, id, trigger.id, aiId, 'dispatched', null);
       return jsonResponse(202, { ok: true, data: { status: 'dispatched', aiId } });
     }
 
@@ -204,8 +204,8 @@ async function replyWithApi(
 
     if (!parsed.content) {
       // Copilot 服務若回 202，代表對方稍後自己進場，不當成失敗。
-      if (aiId === 'copilot' && triggerMessageId) {
-        await finishAiReply(client, WORKSPACE, meetingId, triggerMessageId, aiId, 'dispatched', null);
+      if (aiId === 'copilot') {
+        if (triggerMessageId) await finishAiReply(client, WORKSPACE, meetingId, triggerMessageId, aiId, 'dispatched', null);
         await finishBudget?.(202);
         return jsonResponse(202, { ok: true, data: { status: 'dispatched', aiId } });
       }

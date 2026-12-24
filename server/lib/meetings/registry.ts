@@ -26,7 +26,7 @@ export function aiReadiness(env: Env, aiId: MeetingAiId): AiReadiness {
     case 'grok':
       return filled(env, 'GROK_MEETING_WEBHOOK_URL') && filled(env, 'GROK_MEETING_WEBHOOK_SECRET') ? WEBHOOK : UNCONFIGURED;
     case 'muse':
-      if (filled(env, 'MUSE_WEBHOOK_URL')) return WEBHOOK;
+      if (filled(env, 'MUSE_WEBHOOK_URL') && filled(env, 'MUSE_WEBHOOK_SECRET')) return WEBHOOK;
       if (filled(env, 'MUSE_API_BASE_URL') && filled(env, 'MUSE_API_KEY')) return API;
       return UNCONFIGURED;
     case 'copilot':

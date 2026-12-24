@@ -241,8 +241,10 @@ export async function getAiReplyClaim(client: SqlClient, workspaceId: string, me
   return rows[0] ? toClaim(rows[0]) : null;
 }
 
-/** 搶下這次觸發；已有紀錄時回既有狀態，呼叫端不可再寫入或再打 Webhook。 */
-export async function claimAiReply(client: SqlClient, workspaceId: string, meetingId: string, triggerMessageId: string, aiId: string): Promise<{ claimed: true } | { claimed: false; existing: AiReplyClaim }> {
+export const AI_REPLY_CLAIM_STALE_MS = 2 * 60_000;
+
+/** 搶下這次觸發；已有紀錄時回既有狀態，呼叫端不可再寫入或再打 Webhook。超過 2 分鐘仍停在 claimed 的佔位可以重搶。 */
+export async function claimAiReply(client: SqlClient, workspaceId: string, meetingId: string, triggerMessageId: string, aiId: string, now = new Date()): Promise<{ claimed: true } | { claimed: false; existing: AiReplyClaim }> {
   const inserted = await client.query(
     `INSERT INTO meeting_ai_replies (workspace_id, meeting_id, trigger_message_id, ai_id, status)
      VALUES ($1, $2, $3::bigint, $4, 'claimed')
@@ -251,6 +253,15 @@ export async function claimAiReply(client: SqlClient, workspaceId: string, meeti
     [workspaceId, meetingId, triggerMessageId, aiId],
   );
   if (inserted[0]) return { claimed: true };
+  const staleBefore = new Date(now.getTime() - AI_REPLY_CLAIM_STALE_MS).toISOString();
+  const reclaimed = await client.query(
+    `UPDATE meeting_ai_replies SET updated_at = $5::timestamptz
+     WHERE workspace_id = $1 AND meeting_id = $2 AND trigger_message_id = $3::bigint AND ai_id = $4
+       AND status = 'claimed' AND updated_at <= $6::timestamptz
+     RETURNING status, reply_message_id`,
+    [workspaceId, meetingId, triggerMessageId, aiId, now.toISOString(), staleBefore],
+  );
+  if (reclaimed[0]) return { claimed: true };
   const existing = await getAiReplyClaim(client, workspaceId, meetingId, triggerMessageId, aiId);
   return { claimed: false, existing: existing ?? { status: 'claimed', replyMessageId: null } };
 }

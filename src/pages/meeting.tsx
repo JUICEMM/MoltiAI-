@@ -519,8 +519,20 @@ export function MeetingPage() {
     setSpeaking(true);
     setTab('thread');
     setReplying([speakAi]);
-    await act(respondAi(meeting.id, speakAi), name + ' 已讀完這場會議並發言。');
-    setReplying([]);
+    const afterSeq = meeting.messageCount;
+    const result = await respondAi(meeting.id, speakAi);
+    await reload();
+    if (!result.ok) {
+      setNotice({ ok: false, text: result.message });
+      setReplying([]);
+    } else if (result.data.status === 'dispatched' || result.data.status === 'already_dispatched') {
+      setNotice({ ok: true, text: '已叫醒 ' + name + '，正在等它回覆…' });
+      webhookWait.current = { aiIds: [speakAi], afterSeq, until: Date.now() + WEBHOOK_WAIT_MS };
+      setFastPoll(true);
+    } else {
+      setNotice({ ok: true, text: name + ' 已讀完這場會議並發言。' });
+      setReplying([]);
+    }
     setSpeaking(false);
   };
   const followMentions = async (pending: PendingMention[], triggerMessageId: string, seq: number) => {

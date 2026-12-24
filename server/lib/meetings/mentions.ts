@@ -31,7 +31,7 @@ export async function dispatchConfiguredWebhooks(
   const now = deps.now ?? new Date();
   for (const item of pending) {
     if (!item.configured || item.mode !== 'webhook') continue;
-    const claim = await claimAiReply(client, WORKSPACE, meeting.id, trigger.id, item.aiId);
+    const claim = await claimAiReply(client, WORKSPACE, meeting.id, trigger.id, item.aiId, now);
     if (!claim.claimed) continue;
     const result = await dispatchMeetingWebhook(env, item.aiId, mentionEvent(meeting, trigger, now), fetchImpl, WEBHOOK_POST_TIMEOUT_MS, now);
     if (result.ok) await finishAiReply(client, WORKSPACE, meeting.id, trigger.id, item.aiId, 'dispatched', null);

@@ -115,6 +115,20 @@ export function mentionEvent(meeting: Meeting, trigger: MeetingMessage, now: Dat
   };
 }
 
+/** 老闆一鍵請 Webhook AI 發言、沒有對應發言編號時用的手動觸發內容。 */
+export function manualMentionEvent(meeting: Meeting, now: Date): MentionEvent {
+  return {
+    event: 'meeting.mention',
+    meetingId: meeting.id,
+    topic: meeting.topic,
+    triggerMessageId: 'manual-' + now.getTime(),
+    triggerSeq: meeting.messageCount,
+    senderId: 'boss',
+    content: '老闆點名請你立即發言',
+    timestamp: now.toISOString(),
+  };
+}
+
 async function fetchWithTimeout(fetchImpl: typeof fetch, url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -180,7 +194,8 @@ async function callGemini(env: Env, system: string, prompt: string, fetchImpl: t
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: system + '\n\n' + prompt }] }],
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig: { temperature: 0.3 },
       }),
     }, API_TIMEOUT_MS);
@@ -317,12 +332,9 @@ export async function dispatchMeetingWebhook(
     headers[MOLTIAI_SIGNATURE_HEADER] = signMeetingWebhook(secret, rawBody, unixSeconds(now));
   } else if (aiId === 'muse') {
     url = env.MUSE_WEBHOOK_URL?.trim() ?? '';
-    if (!url) return { ok: false };
-    const secret = env.MUSE_WEBHOOK_SECRET?.trim();
-    if (secret) {
-      headers[MOLTIAI_SIGNATURE_HEADER] = signMeetingWebhook(secret, rawBody, unixSeconds(now));
-      headers.Authorization = 'Bearer ' + secret;
-    }
+    const secret = env.MUSE_WEBHOOK_SECRET?.trim() ?? '';
+    if (!url || !secret) return { ok: false };
+    headers[MOLTIAI_SIGNATURE_HEADER] = signMeetingWebhook(secret, rawBody, unixSeconds(now));
   } else {
     return { ok: false };
   }
