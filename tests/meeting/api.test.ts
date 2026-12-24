@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { handleCloseMeeting, handleCreateMeeting, handleGetRoom, handleMarkRead, handlePostMessage, handleResolveDecision } from '../../server/lib/meetings/handler';
+import { handleCloseMeeting, handleCreateMeeting, handleGetRoom, handleMarkRead, handlePostMessage, handleReplyToDecision, handleResolveDecision } from '../../server/lib/meetings/handler';
 import type { MeetingRoomData } from '../../src/meeting/model';
 import { MemoryMeetingDb, taskRow } from '../helpers/memory-meeting-db';
 
@@ -80,6 +80,32 @@ describe('/api/v2/meetings', () => {
     expect((await room()).pendingDecisions).toBe(1);
     expect((await patch('2')).status).toBe(200);
     expect((await room()).pendingDecisions).toBe(0);
+  });
+
+  it('老闆可針對單一待拍板事項送出回覆，寫入帶編號的老闆發言並標成已拍板', async () => {
+    const id = await create();
+    await say(id, { content: '一般發言' });
+    await say(id, { content: '要不要做', senderId: 'claude', needsDecision: true });
+    const reply = (msgId: string, body: unknown, auth: typeof user | null = user) => handleReplyToDecision(req(body), id, msgId, auth, {}, deps());
+    expect((await reply('2', { content: '先做這個' }, null)).status).toBe(401);
+    expect((await reply('1', { content: '不是待拍板' })).status).toBe(404);
+    expect((await reply('2', { content: '  ' })).status).toBe(400);
+    expect((await reply('2', { content: '先做這個' })).status).toBe(201);
+    const data = await room();
+    expect(data.active?.messages.at(-1)).toMatchObject({ senderId: 'boss', content: '回覆 #2（Claude Pro／Duet）：先做這個', needsDecision: false });
+    expect(data.active?.messages.find((m) => m.id === '2')?.decisionResolved).toBe(true);
+    expect(data.pendingDecisions).toBe(0);
+    expect((await reply('2', { content: '再回一次' })).status).toBe(409);
+  });
+
+  it('會議關閉後仍可回覆待拍板事項', async () => {
+    const id = await create();
+    await say(id, { content: '要不要做', senderId: 'gemini', needsDecision: true });
+    await handleCloseMeeting(req({ conclusion: '散會' }), id, user, {}, deps());
+    expect((await handleReplyToDecision(req({ content: '照舊進行' }), id, '1', user, {}, deps())).status).toBe(201);
+    const data = await room('?meeting=' + id);
+    expect(data.active?.messages.at(-1)?.content).toBe('回覆 #1（Gemini Pro）：照舊進行');
+    expect(data.pendingDecisions).toBe(0);
   });
 
   it('找不到或格式不對的會議回 404', async () => {

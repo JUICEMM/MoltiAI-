@@ -123,6 +123,23 @@ export function validateMessage(input: unknown): Validation<{ content: string; n
   return { ok: true, value: { content: content.value, needsDecision } };
 }
 
+/** 老闆針對某一則待拍板發言的回覆標題，讓對話裡看得出在回哪一則、哪一位。 */
+export function decisionReplyHeader(seq: number, senderName: string): string {
+  return '回覆 #' + seq + '（' + senderName + '）：';
+}
+
+export function formatDecisionReply(seq: number, senderName: string, reply: string): string {
+  return decisionReplyHeader(seq, senderName) + reply;
+}
+
+export function validateDecisionReply(input: unknown, seq: number, senderName: string): Validation<string> {
+  const reply = requiredText(record(input)?.content, '回覆內容', MEETING_TEXT_MAX);
+  if (!reply.ok) return reply;
+  const content = formatDecisionReply(seq, senderName, reply.value);
+  if (content.length > MEETING_TEXT_MAX) return { ok: false, message: '回覆內容最多 ' + MEETING_TEXT_MAX + ' 字。' };
+  return { ok: true, value: content };
+}
+
 /** 已讀編號：未給代表讀到最新。 */
 export function validateSeq(value: unknown): Validation<number | null> {
   if (value === undefined || value === null) return { ok: true, value: null };
@@ -171,7 +188,7 @@ const SUMMON_NOTES: Record<MeetingAiId, string> = {
   gemini: 'Gemini CLI 可以用 MCP 進場，要先照設定文件接好。網頁版請貼上內容，再把回覆代貼回來。',
   muse: '探吉可以用「自訂連接器」接上 MCP，要先照設定文件接好；權杖只填在它的安全憑證視窗，不要貼在對話裡。還沒接好時，請貼上內容，再把回覆代貼回來。',
   copilot: '要透過 Copilot Studio 才能接 MCP，請照設定文件設定。一般的 M365 Copilot 對話沒有填 MCP 網址的地方，請貼上內容，再把回覆代貼回來。',
-  deepseek: 'DeepSeek 網頁版和 API 都不能直接連 MCP。請把內容貼到站內的 DeepSeek 工作台，再把回覆代貼回來。',
+  deepseek: 'DeepSeek 不能直接連 MCP。可按「讓 DeepSeek 發言」，由站內 DeepSeek 讀這場會議並直接回覆；也可以把內容貼到站內的 DeepSeek 工作台，再把回覆代貼回來。',
 };
 export const summonNote = (id: MeetingAiId): string => SUMMON_NOTES[id];
 
