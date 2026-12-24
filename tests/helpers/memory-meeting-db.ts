@@ -47,7 +47,8 @@ export class MemoryMeetingDb implements SqlClient {
       return [this.view(row)];
     }
     if (sql.startsWith('WITH target AS')) {
-      const row = this.meetings.find((m) => own(m) && m.id === id && m.status === 'open');
+      const openOnly = sql.includes("status = 'open'");
+      const row = this.meetings.find((m) => own(m) && m.id === id && (!openOnly || m.status === 'open'));
       if (!row) return [];
       row.last_seq = Number(row.last_seq) + 1;
       const [, , sender, name, role, content, needs] = params;
@@ -55,6 +56,9 @@ export class MemoryMeetingDb implements SqlClient {
       this.messages.push(msg);
       this.receipt(id, sender, Number(row.last_seq));
       return [{ ...msg }];
+    }
+    if (sql.startsWith('SELECT id, meeting_id, seq') && sql.includes('id = $3')) {
+      return this.messages.filter((m) => own(m) && m.meeting_id === id && String(m.id) === String(params[2]));
     }
     if (sql.includes('FROM meeting_messages WHERE') && sql.startsWith('SELECT count')) return [{ total: this.messages.filter((m) => own(m) && m.needs_decision && !m.decision_resolved).length }];
     if (sql.includes('FROM meeting_messages WHERE') && sql.includes('ORDER BY seq DESC')) {

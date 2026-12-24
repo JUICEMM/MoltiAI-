@@ -143,6 +143,14 @@ export async function listMessages(client: SqlClient, workspaceId: string, meeti
   return rows.map(toMessage).reverse();
 }
 
+export async function getMessage(client: SqlClient, workspaceId: string, meetingId: string, messageId: string): Promise<MeetingMessage | null> {
+  const rows = await client.query(
+    `SELECT ${MESSAGE_COLUMNS} FROM meeting_messages WHERE workspace_id = $1 AND meeting_id = $2 AND id = $3::bigint`,
+    [workspaceId, meetingId, messageId],
+  );
+  return rows[0] ? toMessage(rows[0]) : null;
+}
+
 export async function listPendingDecisions(client: SqlClient, workspaceId: string, meetingId: string): Promise<MeetingMessage[]> {
   const rows = await client.query(
     `SELECT ${MESSAGE_COLUMNS} FROM meeting_messages WHERE workspace_id = $1 AND meeting_id = $2 AND needs_decision AND NOT decision_resolved ORDER BY seq`,
@@ -164,13 +172,15 @@ export interface NewMessage { senderId: string; senderName: string; roleLabel: s
 
 /**
  * 發言：同一個敘述內完成「編號加一、寫入發言、更新發言者已讀」。
- * UPDATE 會鎖住該場會議，所以同時發言不會撞號，關閉後也寫不進去（回 null）。
+ * UPDATE 會鎖住該場會議，所以同時發言不會撞號。預設關閉後寫不進去（回 null）；allowClosed 只給老闆回覆待拍板用。
  */
-export async function insertMessage(client: SqlClient, workspaceId: string, meetingId: string, m: NewMessage): Promise<MeetingMessage | null> {
+export async function insertMessage(client: SqlClient, workspaceId: string, meetingId: string, m: NewMessage, options: { allowClosed?: boolean } = {}): Promise<MeetingMessage | null> {
+  // 一般發言只能寫進進行中的會議。老闆回覆待拍板事項時，關閉後仍要留下回覆，所以允許寫入已關閉會議。
+  const openOnly = options.allowClosed ? '' : " AND status = 'open'";
   const rows = await client.query(
     `WITH target AS (
        UPDATE meetings SET last_seq = last_seq + 1, updated_at = now()
-       WHERE workspace_id = $1 AND id = $2 AND status = 'open' RETURNING id, workspace_id, last_seq
+       WHERE workspace_id = $1 AND id = $2${openOnly} RETURNING id, workspace_id, last_seq
      ), receipt AS (
        INSERT INTO meeting_read_receipts (workspace_id, meeting_id, member_id, last_read_seq, last_active_at)
        SELECT workspace_id, id, $3::text, last_seq, now() FROM target

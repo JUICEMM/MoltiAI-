@@ -4,7 +4,7 @@ import { splitSqlStatements } from '../../scripts/db-migrate.mjs';
 import { MEETINGS_DDL } from '../../services/db/meetings';
 import { AGENTS } from '../../src/config/agents';
 import {
-  isRecentlyActive, MEETING_AI_MEMBERS, MEETING_MEMBERS, memberById, summonNote, summonPrompt, taipeiTime, truncate, unreadLabel, unreadMembers, validateConclusion,
+  formatDecisionReply, isRecentlyActive, MEETING_AI_MEMBERS, MEETING_MEMBERS, memberById, summonNote, summonPrompt, taipeiTime, truncate, unreadLabel, unreadMembers, validateConclusion, validateDecisionReply,
   type Meeting, type MeetingMessage,
 } from '../../src/meeting/model';
 
@@ -40,6 +40,12 @@ describe('已讀與結論', () => {
   it('結論必填，最多 4000 字', () => {
     expect(validateConclusion({ conclusion: ' 通過 ' })).toEqual({ ok: true, value: '通過' });
     for (const v of [null, {}, { conclusion: '　' }, { conclusion: 1 }, { conclusion: '字'.repeat(4001) }]) expect(validateConclusion(v).ok).toBe(false);
+  });
+
+  it('待拍板回覆會帶上原發言編號與名稱', () => {
+    expect(formatDecisionReply(2, 'Claude Pro／Duet', '先做這個')).toBe('回覆 #2（Claude Pro／Duet）：先做這個');
+    expect(validateDecisionReply({ content: ' 先做這個 ' }, 2, 'Claude Pro／Duet')).toEqual({ ok: true, value: '回覆 #2（Claude Pro／Duet）：先做這個' });
+    expect(validateDecisionReply({ content: '  ' }, 2, 'Claude').ok).toBe(false);
   });
 });
 

@@ -1,11 +1,12 @@
 // MCP 會議室（/meeting）：老闆與各 AI 在同一場會議回報進度、提出待拍板事項、關閉時留下結論。
 // 版面固定一個畫面高：電腦左邊會議桌、右邊對話；手機用三個分頁。內容多時只在面板內捲動，不拉長頁面。
 // 只讀寫本站資料庫。「叫 XXX 過來」只準備內容並複製，不會自動喚醒任何 AI。
+// 「讓 DeepSeek 發言」會請站內 DeepSeek 讀這場會議並以 DeepSeek 身分寫入回覆。
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { ChevronDown, Copy, Crown, ExternalLink, Plus, RefreshCw, X } from 'lucide-react';
 import { AI_CONTACTS } from '../config/ai-contacts';
 import { EmptyState, LoadingState } from '../components/ui';
-import { closeMeeting, createMeeting, fetchRoom, markRead, postMessage, resolveDecision, type ApiResult } from '../meeting/client';
+import { askDeepSeek, closeMeeting, createMeeting, fetchRoom, markRead, postMessage, replyToDecision, resolveDecision, type ApiResult } from '../meeting/client';
 import {
   ACTIVE_MINUTES, isRecentlyActive, MCP_MEETING_PATH, MEETING_AI_MEMBERS, MEETING_MEMBERS, MEETING_TEXT_MAX, MEETING_TITLE_MAX, MEETING_TOPIC_MAX,
   memberById, memberName, MESSAGE_PAGE_SIZE, summonNote, summonPrompt, taipeiTime, truncate, unreadLabel,
@@ -189,7 +190,7 @@ function OvalTable({ data, active }: { data: MeetingRoomData; active: Active }) 
   );
 }
 
-function SummonBar({ data, active }: { data: MeetingRoomData; active: Active }) {
+function SummonBar({ data, active, busy, speaking, onSpeak }: { data: MeetingRoomData; active: Active; busy: boolean; speaking: boolean; onSpeak: () => void }) {
   const [target, setTarget] = useState<MeetingAiId | null>(null);
   const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
   const promptFor = (member: MeetingMember) => summonPrompt({
@@ -207,6 +208,11 @@ function SummonBar({ data, active }: { data: MeetingRoomData; active: Active }) 
           🔔叫{m.id === 'muse' ? '探吉' : m.shortName}<span className="meetWide">過來</span>
         </button>
       ))}
+      {active.meeting.status === 'open' && (
+        <button type="button" className="primary meetDeepseekSpeak" disabled={busy} onClick={onSpeak} data-testid="deepseek-speak-seat" aria-label="讓站內 DeepSeek 讀這場會議並發言">
+          {speaking ? 'DeepSeek 思考中…' : '讓 DeepSeek 發言'}
+        </button>
+      )}
       {member && target && (
         <Modal title={'請 ' + member.name + ' 過來'} onClose={() => setTarget(null)}>
           <div className="meetSummonPanel" data-testid="summon-panel">
@@ -290,8 +296,24 @@ function Decisions({ data, busy, act, onSelect, hidden }: { data: MeetingRoomDat
   );
 }
 
+function DecisionReply({ message, busy, act }: { message: MeetingMessage; busy: boolean; act: Act }) {
+  const [reply, setReply] = useState('');
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!reply.trim()) return;
+    if (await act(replyToDecision(message.meetingId, message.id, reply), '已回覆 #' + message.seq + '，並標成已拍板。')) setReply('');
+  };
+  return (
+    <form className="meetReply" onSubmit={(e) => void submit(e)}>
+      <input value={reply} onChange={(e) => setReply(e.target.value)} maxLength={MEETING_TEXT_MAX} placeholder={'回覆 #' + message.seq} aria-label={'回覆第 ' + message.seq + ' 則待拍板'} data-testid={'reply-input-' + message.seq} />
+      <button type="submit" className="primary meetBlue" disabled={busy || !reply.trim()} data-testid={'reply-send-' + message.seq}>送出回覆</button>
+    </form>
+  );
+}
+
 function Message({ message, busy, act }: { message: MeetingMessage; busy: boolean; act: Act }) {
   const resolved = message.decisionResolved;
+  const pending = message.needsDecision && !resolved;
   return (
     <li className={message.senderId === 'boss' ? 'meetMsg mine' : 'meetMsg'} title={message.roleLabel} data-testid={'message-' + message.seq}>
       <Avatar member={memberById(message.senderId)} />
@@ -306,6 +328,7 @@ function Message({ message, busy, act }: { message: MeetingMessage; busy: boolea
             </button>
           </p>
         )}
+        {pending && <DecisionReply message={message} busy={busy} act={act} />}
       </div>
     </li>
   );
@@ -382,6 +405,7 @@ export function MeetingPage() {
   const [chosenTab, setTab] = useState<Tab>('table');
   const [dialog, setDialog] = useState<'new' | 'close' | null>(null);
   const [busy, setBusy] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   // 電腦版左邊固定是會議桌，右邊只在對話與決議之間切換。
   const tab: Tab = desktop && chosenTab === 'table' ? 'thread' : chosenTab;
@@ -420,9 +444,18 @@ export function MeetingPage() {
   };
   const openDialog = (which: 'new' | 'close') => { setNotice(null); setDialog(which); };
   const openMeeting = (id: string) => { select(id); setTab('thread'); };
+  const speakDeepSeek = async () => {
+    const meeting = data?.active?.meeting;
+    if (!meeting || meeting.status !== 'open' || busy) return;
+    setSpeaking(true);
+    setTab('thread');
+    await act(askDeepSeek(meeting.id), 'DeepSeek 已讀完這場會議並發言。');
+    setSpeaking(false);
+  };
 
   const active = data?.active ?? null;
   const canClose = active?.meeting.status === 'open';
+  const canSpeak = Boolean(canClose && !busy);
   const tabs: [id: Tab, label: string, badge?: number][] = [
     ...(desktop ? [] : [['table', '🪑 圓桌與叫人'] as [Tab, string]]),
     ['thread', '💬 對話' + (active ? '（' + active.meeting.messageCount + '）' : '')],
@@ -437,6 +470,9 @@ export function MeetingPage() {
         {data && <MeetingBar data={data} onSelect={select} />}
         <div className="meetActions">
           <button type="button" className="primary meetBlue" onClick={() => openDialog('new')} data-testid="open-new"><Plus size={16} aria-hidden="true" />開新會議</button>
+          <button type="button" className="primary meetDeepseekSpeak" disabled={!canSpeak} onClick={() => void speakDeepSeek()} data-testid="deepseek-speak" aria-label="讓站內 DeepSeek 讀這場會議並發言">
+            {speaking ? 'DeepSeek 思考中…' : '讓 DeepSeek 發言'}
+          </button>
           <button type="button" className="secondaryButton" disabled={!canClose} onClick={() => openDialog('close')} data-testid="open-close">關閉會議</button>
           <button type="button" className="secondaryButton" onClick={() => void reload()} aria-label="重新整理" data-testid="reload-meeting"><RefreshCw size={16} aria-hidden="true" /><span>重新整理</span></button>
         </div>
@@ -459,7 +495,7 @@ export function MeetingPage() {
           </div>
           <section className="meetLeft" aria-label="圓桌與叫人" hidden={!desktop && tab !== 'table'}>
             {active
-              ? <><OvalTable data={data} active={active} /><SummonBar key={active.meeting.id} data={data} active={active} /></>
+              ? <><OvalTable data={data} active={active} /><SummonBar key={active.meeting.id} data={data} active={active} busy={busy} speaking={speaking} onSpeak={() => void speakDeepSeek()} /></>
               : <EmptyState title="目前沒有進行中的會議">按上面的「開新會議」就能開始。</EmptyState>}
           </section>
           {active

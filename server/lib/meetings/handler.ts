@@ -1,12 +1,12 @@
 // /api/v2/meetings/*：會議室頁面用的 API（需 Google 登入；寫入需同源，由 server/middleware/00.auth.ts 檢查）。
-// 只寫本站資料庫，不會寄信、不會呼叫或喚醒任何 AI。
+// 除了老闆按下「讓 DeepSeek 發言」會呼叫站內 DeepSeek 以外，只寫本站資料庫，不會寄信、不會呼叫或喚醒任何 AI。
 
 import type { Principal } from '../auth/authorize';
 import type { Env } from '../auth/config';
 import { errorResponse, jsonResponse } from '../http';
 import type { SqlClient } from '../../../services/db/client';
-import { closeMeeting, getMeeting, insertMessage, markRead, setDecisionResolved } from '../../../services/db/meetings';
-import { MEETING_ID_PATTERN, MESSAGE_ID_PATTERN, memberById, validateConclusion, validateMessage, validateNewMeeting, validateSeq } from '../../../src/meeting/model';
+import { closeMeeting, getMeeting, getMessage, insertMessage, markRead, setDecisionResolved } from '../../../services/db/meetings';
+import { MEETING_ID_PATTERN, MESSAGE_ID_PATTERN, memberById, validateConclusion, validateDecisionReply, validateMessage, validateNewMeeting, validateSeq } from '../../../src/meeting/model';
 import { createMeeting, DB_ERROR, loadRoom, logDbError, readyDb, WORKSPACE, type MeetingDeps } from './store';
 
 type Auth = Principal | null | undefined;
@@ -104,4 +104,27 @@ export const handleResolveDecision = (request: Request, id: string, msgId: strin
     if (typeof resolved !== 'boolean') return errorResponse(400, 'invalid_decision', '「是否已拍板」只能是是或否。');
     const message = await setDecisionResolved(client, WORKSPACE, id, msgId, resolved);
     return message ? jsonResponse(200, { ok: true, data: { message } }) : missing();
+  });
+
+/**
+ * 老闆針對單一待拍板事項送出回覆：以老闆身分寫入「回覆 #N（名稱）：…」，並把該則標成已拍板。
+ * 會議關閉後仍可回覆，避免待拍板事項卡住。不新增資料表欄位。
+ */
+export const handleReplyToDecision = (request: Request, id: string, msgId: string, auth: Auth, env: Env, deps: MeetingDeps = {}) =>
+  run(request, 'POST', auth, env, deps, async (client, body) => {
+    const missing = () => errorResponse(404, 'decision_not_found', '找不到這則待拍板發言。');
+    if (!MEETING_ID_PATTERN.test(id) || !MESSAGE_ID_PATTERN.test(msgId)) return missing();
+    const target = await getMessage(client, WORKSPACE, id, msgId);
+    if (!target || !target.needsDecision) return missing();
+    if (target.decisionResolved) return errorResponse(409, 'decision_resolved', '這則待拍板事項已經處理過了。');
+    const v = validateDecisionReply(body, target.seq, target.senderName);
+    if (!v.ok) return errorResponse(400, 'invalid_reply', v.message);
+    const boss = memberById('boss');
+    if (!boss) return errorResponse(500, 'boss_member_missing', '會議室找不到老闆身分。');
+    const reply = await insertMessage(client, WORKSPACE, id, {
+      senderId: boss.id, senderName: boss.name, roleLabel: boss.role, content: v.value, needsDecision: false,
+    }, { allowClosed: true });
+    if (!reply) return (await getMeeting(client, WORKSPACE, id)) ? errorResponse(409, 'meeting_closed', '這場會議目前無法寫入回覆。') : notFound();
+    const decision = await setDecisionResolved(client, WORKSPACE, id, msgId, true);
+    return jsonResponse(201, { ok: true, data: { message: reply, decision: decision ?? { ...target, decisionResolved: true } } });
   });

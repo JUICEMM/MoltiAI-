@@ -4,7 +4,7 @@
 // - ChatGPT Plus：POST /api/grok/tasks 且 target = codex 或 chatgpt。
 // - Gemini Pro：POST /api/grok/tasks 且 target = gemini。
 // - M365 Copilot：POST /api/grok/tasks 且 target = copilot。
-// - DeepSeek：呼叫 DeepSeek 的路由（services 含 deepseek）：POST /api/agents/run、POST /api/video/analyze。
+// - DeepSeek：呼叫 DeepSeek 的路由（services 含 deepseek）：POST /api/agents/run、POST /api/video/analyze、POST /api/v2/meetings/:id/deepseek。
 // - Claude Pro／Duet、Muse AI：本站沒有會寫入這兩位的派工路由 → recorded = false，次數為 null，不顯示 0。
 // 七位都沒有即時狀態或 heartbeat 來源；畫面要明講，不顯示假狀態。
 // 資料庫未設定或讀取失敗時回 503/502，不回 0。
@@ -27,7 +27,7 @@ const RULES: Record<ActivityAgentId, { recorded: boolean; rule: string; match: (
   gemini: { recorded: true, rule: '經本站派給 Gemini 的任務（POST /api/grok/tasks，target = gemini）', match: (r) => isGrokDispatch(r) && r.target === 'gemini' },
   muse: { recorded: false, rule: '本站沒有會記錄派給 Muse 的路由，因此沒有派工紀錄可顯示（不代表沒有派工）。', match: () => false },
   copilot: { recorded: true, rule: '經本站派給 Copilot 的任務（POST /api/grok/tasks，target = copilot）', match: (r) => isGrokDispatch(r) && r.target === 'copilot' },
-  deepseek: { recorded: true, rule: '本站呼叫 DeepSeek 的執行（POST /api/agents/run 部門 Agent、POST /api/video/analyze 影片分析）', match: (r) => r.services.includes('deepseek') },
+  deepseek: { recorded: true, rule: '本站呼叫 DeepSeek 的執行（POST /api/agents/run 部門 Agent、POST /api/video/analyze 影片分析、會議室一鍵發言）', match: (r) => r.services.includes('deepseek') },
 };
 export const ACTIVITY_ORDER: ActivityAgentId[] = ['grok', 'chatgpt', 'claude', 'gemini', 'muse', 'copilot', 'deepseek'];
 const SCAN_LIMIT = 200;

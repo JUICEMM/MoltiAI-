@@ -25,7 +25,10 @@ const post = <T,>(path: string, body: unknown) => call<T>(path, { method: 'POST'
 export const fetchRoom = (meetingId: string | null) => call<MeetingRoomData>(meetingId ? '?meeting=' + encodeURIComponent(meetingId) : '');
 export const createMeeting = (title: string, topic: string) => post<{ meeting: Meeting }>('', { title, topic });
 export const postMessage = (id: string, body: { content: string; needsDecision: boolean; senderId: string }) => post<unknown>('/' + id + '/messages', body);
+export const askDeepSeek = (id: string) => post<{ message: unknown; room: MeetingRoomData | null }>('/' + id + '/deepseek', {});
 export const markRead = (id: string, seq: number) => post<unknown>('/' + id + '/read', { seq });
 export const closeMeeting = (id: string, conclusion: string) => post<unknown>('/' + id + '/close', { conclusion });
 export const resolveDecision = (id: string, messageId: string, decisionResolved: boolean) =>
   call<unknown>('/' + id + '/messages/' + messageId, { method: 'PATCH', body: { decisionResolved } });
+export const replyToDecision = (id: string, messageId: string, content: string) =>
+  post<unknown>('/' + id + '/messages/' + messageId + '/reply', { content });

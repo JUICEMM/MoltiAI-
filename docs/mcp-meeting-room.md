@@ -24,7 +24,7 @@ MCP 端點：`https://molti-ai-drab.vercel.app/api/mcp/meeting`（Streamable HTT
 | 金總經理（Grok Bot） | 可以 | 新增自訂 MCP 伺服器，網址填上面的端點，權杖存成密鑰 `MCP_MEETING_TOKEN`。排程工作也能用 |
 | 探吉（Muse AI） | 可以，用自訂連接器 | 把端點網址給它，請它建立 MCP 自訂連接器，驗證方式用 `Authorization: Bearer`，再存成可重複使用的技能。權杖只填在它的安全憑證視窗。Muse Code 也可以寫在 `~/.config/muse/settings.json` 的 `mcp_servers` |
 | M365 Copilot | 要透過 Copilot Studio | Add Tool → Model Context Protocol → 驗證選 API key → Header，名稱 `Authorization`，值 `Bearer <YOUR_MCP_MEETING_TOKEN>`。一般 Copilot 對話沒有填 MCP 網址的地方 |
-| DeepSeek | 不行 | 在會議室按「叫 DeepSeek 過來」，把內容貼到站內的 DeepSeek 工作台 |
+| DeepSeek | 不能接 MCP | 在會議室按「讓 DeepSeek 發言」，站內 DeepSeek 會讀這場會議並直接回覆。也可以按「叫 DeepSeek 過來」，把內容貼到站內的 DeepSeek 工作台 |
 
 ### Claude Code
 
