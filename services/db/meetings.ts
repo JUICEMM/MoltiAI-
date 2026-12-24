@@ -44,6 +44,18 @@ export const MEETINGS_DDL: readonly string[] = [
   last_active_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (meeting_id, member_id)
 )`,
+  `CREATE TABLE IF NOT EXISTS meeting_ai_replies (
+  workspace_id text NOT NULL,
+  meeting_id text NOT NULL REFERENCES meetings (id),
+  trigger_message_id bigint NOT NULL,
+  ai_id text NOT NULL CHECK (char_length(ai_id) BETWEEN 1 AND 40),
+  status text NOT NULL CHECK (status IN ('claimed', 'dispatched', 'replied')),
+  reply_message_id bigint,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (meeting_id, trigger_message_id, ai_id)
+)`,
+  `CREATE INDEX IF NOT EXISTS meeting_ai_replies_workspace_idx ON meeting_ai_replies (workspace_id, meeting_id)`,
 ];
 
 const ensured = new WeakSet<SqlClient>();
@@ -213,6 +225,64 @@ export async function listReceipts(client: SqlClient, workspaceId: string, meeti
 }
 
 /** 標已讀：seq 為 null 代表讀到最新；不會超過最新編號，也不會倒退。會議不存在時回 null。 */
+export type AiReplyClaimStatus = 'claimed' | 'dispatched' | 'replied';
+export interface AiReplyClaim { status: AiReplyClaimStatus; replyMessageId: string | null }
+
+const toClaim = (r: Row): AiReplyClaim => ({
+  status: r.status === 'replied' || r.status === 'dispatched' ? r.status : 'claimed',
+  replyMessageId: r.reply_message_id == null ? null : String(r.reply_message_id),
+});
+
+export async function getAiReplyClaim(client: SqlClient, workspaceId: string, meetingId: string, triggerMessageId: string, aiId: string): Promise<AiReplyClaim | null> {
+  const rows = await client.query(
+    'SELECT status, reply_message_id FROM meeting_ai_replies WHERE workspace_id = $1 AND meeting_id = $2 AND trigger_message_id = $3::bigint AND ai_id = $4',
+    [workspaceId, meetingId, triggerMessageId, aiId],
+  );
+  return rows[0] ? toClaim(rows[0]) : null;
+}
+
+export const AI_REPLY_CLAIM_STALE_MS = 2 * 60_000;
+
+/** 搶下這次觸發；已有紀錄時回既有狀態，呼叫端不可再寫入或再打 Webhook。超過 2 分鐘仍停在 claimed 的佔位可以重搶。 */
+export async function claimAiReply(client: SqlClient, workspaceId: string, meetingId: string, triggerMessageId: string, aiId: string, now = new Date()): Promise<{ claimed: true } | { claimed: false; existing: AiReplyClaim }> {
+  const inserted = await client.query(
+    `INSERT INTO meeting_ai_replies (workspace_id, meeting_id, trigger_message_id, ai_id, status)
+     VALUES ($1, $2, $3::bigint, $4, 'claimed')
+     ON CONFLICT (meeting_id, trigger_message_id, ai_id) DO NOTHING
+     RETURNING status, reply_message_id`,
+    [workspaceId, meetingId, triggerMessageId, aiId],
+  );
+  if (inserted[0]) return { claimed: true };
+  const staleBefore = new Date(now.getTime() - AI_REPLY_CLAIM_STALE_MS).toISOString();
+  const reclaimed = await client.query(
+    `UPDATE meeting_ai_replies SET updated_at = $5::timestamptz
+     WHERE workspace_id = $1 AND meeting_id = $2 AND trigger_message_id = $3::bigint AND ai_id = $4
+       AND status = 'claimed' AND updated_at <= $6::timestamptz
+     RETURNING status, reply_message_id`,
+    [workspaceId, meetingId, triggerMessageId, aiId, now.toISOString(), staleBefore],
+  );
+  if (reclaimed[0]) return { claimed: true };
+  const existing = await getAiReplyClaim(client, workspaceId, meetingId, triggerMessageId, aiId);
+  return { claimed: false, existing: existing ?? { status: 'claimed', replyMessageId: null } };
+}
+
+export async function finishAiReply(client: SqlClient, workspaceId: string, meetingId: string, triggerMessageId: string, aiId: string, status: 'dispatched' | 'replied', replyMessageId: string | null): Promise<void> {
+  await client.query(
+    `UPDATE meeting_ai_replies SET status = $5, reply_message_id = $6::bigint, updated_at = now()
+     WHERE workspace_id = $1 AND meeting_id = $2 AND trigger_message_id = $3::bigint AND ai_id = $4`,
+    [workspaceId, meetingId, triggerMessageId, aiId, status, replyMessageId],
+  );
+}
+
+/** 呼叫失敗時放掉佔位，讓之後可以重試；已 dispatched／replied 的不刪。 */
+export async function releaseAiReplyClaim(client: SqlClient, workspaceId: string, meetingId: string, triggerMessageId: string, aiId: string): Promise<void> {
+  await client.query(
+    `DELETE FROM meeting_ai_replies
+     WHERE workspace_id = $1 AND meeting_id = $2 AND trigger_message_id = $3::bigint AND ai_id = $4 AND status = 'claimed'`,
+    [workspaceId, meetingId, triggerMessageId, aiId],
+  );
+}
+
 export async function markRead(client: SqlClient, workspaceId: string, meetingId: string, memberId: string, seq: number | null): Promise<MeetingReceipt | null> {
   const rows = await client.query(
     `INSERT INTO meeting_read_receipts (workspace_id, meeting_id, member_id, last_read_seq, last_active_at)

@@ -7,6 +7,7 @@ export class MemoryMeetingDb implements SqlClient {
   meetings: Row[] = [];
   messages: Row[] = [];
   receipts: Row[] = [];
+  aiReplies: Row[] = [];
   tasks: Row[] = [];
   coordinator: string | null = null;
   statements: { sql: string; params: readonly unknown[] }[] = [];
@@ -72,6 +73,32 @@ export class MemoryMeetingDb implements SqlClient {
       return [{ ...msg }];
     }
     if (sql.startsWith('SELECT member_id')) return this.receipts.filter((r) => r.meeting_id === id);
+    if (sql.startsWith('INSERT INTO meeting_ai_replies')) {
+      const [workspace, meetingId, triggerId, aiId] = params;
+      if (this.aiReplies.some((r) => r.meeting_id === meetingId && String(r.trigger_message_id) === String(triggerId) && r.ai_id === aiId)) return [];
+      const row = { workspace_id: workspace, meeting_id: meetingId, trigger_message_id: triggerId, ai_id: aiId, status: 'claimed', reply_message_id: null, updated_at: NOW };
+      this.aiReplies.push(row);
+      return [{ status: row.status, reply_message_id: row.reply_message_id }];
+    }
+    if (sql.startsWith('SELECT status, reply_message_id FROM meeting_ai_replies')) {
+      return this.aiReplies.filter((r) => r.workspace_id === ws && r.meeting_id === id && String(r.trigger_message_id) === String(params[2]) && r.ai_id === params[3])
+        .map((r) => ({ status: r.status, reply_message_id: r.reply_message_id }));
+    }
+    if (sql.startsWith('UPDATE meeting_ai_replies SET updated_at')) {
+      const row = this.aiReplies.find((r) => r.workspace_id === ws && r.meeting_id === id && String(r.trigger_message_id) === String(params[2]) && r.ai_id === params[3] && r.status === 'claimed' && String(r.updated_at) <= String(params[5]));
+      if (!row) return [];
+      row.updated_at = params[4];
+      return [{ status: row.status, reply_message_id: row.reply_message_id }];
+    }
+    if (sql.startsWith('UPDATE meeting_ai_replies')) {
+      const row = this.aiReplies.find((r) => r.workspace_id === ws && r.meeting_id === id && String(r.trigger_message_id) === String(params[2]) && r.ai_id === params[3]);
+      if (row) { row.status = params[4]; row.reply_message_id = params[5]; row.updated_at = NOW; }
+      return [];
+    }
+    if (sql.startsWith('DELETE FROM meeting_ai_replies')) {
+      this.aiReplies = this.aiReplies.filter((r) => !(r.workspace_id === ws && r.meeting_id === id && String(r.trigger_message_id) === String(params[2]) && r.ai_id === params[3] && r.status === 'claimed'));
+      return [];
+    }
     if (sql.startsWith('INSERT INTO meeting_read_receipts')) {
       const row = this.meetings.find((m) => own(m) && m.id === id);
       if (!row) return [];

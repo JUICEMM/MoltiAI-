@@ -10,6 +10,8 @@ export const SERVICE_IDS = [
   'render-worker',
   'codex-service',
   'copilot-service',
+  'anthropic',
+  'muse',
 ] as const;
 
 export type ServiceId = (typeof SERVICE_IDS)[number];
@@ -28,6 +30,8 @@ export const DEFAULT_LIMITS: Readonly<Record<ServiceId, Limits>> = {
   'render-worker': { daily: 20, monthly: 200 },
   'codex-service': { daily: 10, monthly: 100 },
   'copilot-service': { daily: 10, monthly: 100 },
+  anthropic: { daily: 10, monthly: 100 },
+  muse: { daily: 20, monthly: 200 },
 };
 
 /** Warn (log + response header) at 80% of a limit; stop at 100%. */

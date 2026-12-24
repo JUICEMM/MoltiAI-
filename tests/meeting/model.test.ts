@@ -84,6 +84,7 @@ describe('@ 點名 AI', () => {
     expect(parseMentions('@Claude @claude 重複只算一次')).toEqual(['claude']);
     expect(parseMentions('@探吉（Muse AI） 與 @Muse')).toEqual(['muse']);
     expect(parseMentions('請 @DeepSeek 直接回答')).toEqual(['deepseek']);
+    expect(parseMentions('@探吉 @Muse @金總經理 @Grok @ChatGPT @Claude @Gemini @Copilot @DeepSeek')).toEqual(['muse', 'grok', 'chatgpt', 'claude', 'gemini', 'copilot', 'deepseek']);
   });
 
   it('信箱或黏在單字後面的 @ 不當成點名；畫面拆得出標籤', () => {
@@ -102,7 +103,10 @@ describe('@ 點名 AI', () => {
 describe('migration 0005', () => {
   it('與伺服器自動建表的 DDL 相同，只建立、不刪除，且每張表都有 workspace_id', () => {
     const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
-    const statements = splitSqlStatements(readFileSync('migrations/0005_meeting_room.sql', 'utf8'));
+    const statements = [
+      ...splitSqlStatements(readFileSync('migrations/0005_meeting_room.sql', 'utf8')),
+      ...splitSqlStatements(readFileSync('migrations/0006_meeting_ai_replies.sql', 'utf8')),
+    ];
     expect(statements.map(squash)).toEqual(MEETINGS_DDL.map(squash));
     expect(statements.every((s) => /^CREATE (TABLE|INDEX) IF NOT EXISTS/.test(s))).toBe(true);
     expect(statements.filter((s) => s.startsWith('CREATE TABLE')).every((s) => s.includes('workspace_id text NOT NULL'))).toBe(true);

@@ -1,29 +1,35 @@
 // MCP 會議室（/meeting）：老闆與各 AI 在同一場會議回報進度、提出待拍板事項、關閉時留下結論。
 // 版面固定一個畫面高：電腦左邊會議桌、右邊對話；手機用三個分頁。內容多時只在面板內捲動，不拉長頁面。
-// 只讀寫本站資料庫。「叫 XXX 過來」只準備內容並複製，不會自動喚醒任何 AI。
-// 「讓 DeepSeek 發言」會請站內 DeepSeek 讀這場會議並以 DeepSeek 身分寫入回覆。
+// 「叫 XXX 過來」只準備內容並複製。老闆 @ 點名已設定的 AI 時，會立刻請該 AI 用自己的金鑰或 Webhook 回覆。
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { ChevronDown, Copy, Crown, ExternalLink, Plus, RefreshCw, X } from 'lucide-react';
 import { AI_CONTACTS } from '../config/ai-contacts';
 import { EmptyState, LoadingState } from '../components/ui';
-import { askDeepSeek, closeMeeting, createMeeting, fetchRoom, markRead, postMessage, replyToDecision, resolveDecision, type ApiResult } from '../meeting/client';
+import { closeMeeting, createMeeting, fetchRoom, markRead, postMessage, replyToDecision, resolveDecision, respondAi, type ApiResult } from '../meeting/client';
 import {
-  ACTIVE_MINUTES, isRecentlyActive, MCP_MEETING_PATH, MEETING_AI_MEMBERS, MEETING_MEMBERS, MEETING_TEXT_MAX, MEETING_TITLE_MAX, MEETING_TOPIC_MAX,
-  MENTION_LABEL, mentionInsert, memberById, memberName, MESSAGE_PAGE_SIZE, parseMentions, splitMentionParts, summonNote, summonPrompt, taipeiTime, truncate, unreadLabel,
-  type Meeting, type MeetingAiId, type MeetingMember, type MeetingMessage, type MeetingRoomData,
+  ACTIVE_MINUTES, emptyAiStatus, isRecentlyActive, MCP_MEETING_PATH, MEETING_AI_MEMBERS, MEETING_MEMBERS, MEETING_TEXT_MAX, MEETING_TITLE_MAX, MEETING_TOPIC_MAX,
+  MENTION_LABEL, mentionInsert, memberById, memberName, MESSAGE_PAGE_SIZE, splitMentionParts, summonNote, summonPrompt, taipeiTime, truncate, unreadLabel,
+  type AiStatusMap, type Meeting, type MeetingAiId, type MeetingMember, type MeetingMessage, type MeetingRoomData, type PendingMention,
 } from '../meeting/model';
 import '../meeting/meeting.css';
 
 const REFRESH_MS = 30_000;
+const FAST_REFRESH_MS = 3_000;
+const WEBHOOK_WAIT_MS = 60_000;
 /** 超過這個時間沒有操作就停止自動更新，避免頁面開著不用時一直喚醒資料庫。 */
 const IDLE_MS = 10 * 60_000;
+
+const aiStatusOf = (data: MeetingRoomData | null): AiStatusMap => data?.aiStatus ?? emptyAiStatus();
+const replyModeLabel = (status: AiStatusMap, id: MeetingAiId): string => (status[id]?.configured ? '即時' : 'MCP/手動');
+const unconfiguredNotice = (ids: MeetingAiId[]): string =>
+  ids.map((id) => (memberById(id)?.shortName ?? id) + ' 尚未設定站內即時回覆，仍可用 MCP 或「叫人過來」。').join('');
 
 type Active = NonNullable<MeetingRoomData['active']>;
 type Tab = 'table' | 'thread' | 'decisions';
 type Notice = { ok: boolean; text: string };
 type Act = (action: Promise<ApiResult<unknown>>, done: string) => Promise<boolean>;
 
-function useMeetingRoom() {
+function useMeetingRoom(fastPoll: boolean) {
   // null 代表由伺服器挑最近開的進行中會議。ref 讓「先切換再重讀」拿到新的選擇，不會讀回舊的那場。
   const [selected, setSelected] = useState<string | null>(null);
   const selectedRef = useRef<string | null>(null);
@@ -50,7 +56,7 @@ function useMeetingRoom() {
     const refresh = () => { if (document.visibilityState === 'visible') void load(); };
     const used = () => { lastUsed = Date.now(); };
     const onVisible = () => { used(); refresh(); };
-    const timer = window.setInterval(() => { if (Date.now() - lastUsed < IDLE_MS) refresh(); }, REFRESH_MS);
+    const timer = window.setInterval(() => { if (Date.now() - lastUsed < IDLE_MS) refresh(); }, fastPoll ? FAST_REFRESH_MS : REFRESH_MS);
     void load();
     window.addEventListener('pointerdown', used);
     window.addEventListener('keydown', used);
@@ -61,7 +67,7 @@ function useMeetingRoom() {
       window.removeEventListener('keydown', used);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [load, selected]);
+  }, [load, selected, fastPoll]);
 
   const select = useCallback((id: string) => { selectedRef.current = id; setSelected(id); }, []);
   return { data, error, refreshing, select, reload: load, refreshNow };
@@ -156,11 +162,12 @@ function Seat({ member, active, data }: { member: MeetingMember; active: Active;
   const last = active.messages.filter((m) => m.senderId === member.id).at(-1);
   const on = isRecentlyActive(receipt?.lastActiveAt, data.serverTime);
   const activity = '最近活動：' + (receipt ? taipeiTime(receipt.lastActiveAt) + '（台北時間）' : '這場還沒有');
+  const live = member.id !== 'boss' ? replyModeLabel(aiStatusOf(data), member.id) : null;
   return (
     <li className="meetSeat" data-testid={'seat-' + member.id} title={member.name + '｜' + member.role + '\n' + activity}>
       <Avatar member={member} on={on} />
       <div>
-        <strong>{member.id === 'boss' ? member.name : member.shortName}</strong>
+        <strong>{member.id === 'boss' ? member.name : member.shortName}{live && <span className={'meetLive' + (live === '即時' ? ' on' : '')} data-testid={'live-' + member.id}>{live}</span>}</strong>
         {data.coordinator.id === member.id
           ? <span className="meetHost" title="協調中心主持人"><Crown size={11} aria-hidden="true" /><span>主持人</span></span>
           : <small className="meetRole">{member.role}</small>}
@@ -197,7 +204,7 @@ function OvalTable({ data, active }: { data: MeetingRoomData; active: Active }) 
   );
 }
 
-function SummonBar({ data, active, busy, speaking, onSpeak }: { data: MeetingRoomData; active: Active; busy: boolean; speaking: boolean; onSpeak: () => void }) {
+function SummonBar({ data, active, busy, speaking, speakAi, onSpeakAi, onSpeak }: { data: MeetingRoomData; active: Active; busy: boolean; speaking: boolean; speakAi: MeetingAiId; onSpeakAi: (id: MeetingAiId) => void; onSpeak: () => void }) {
   const [target, setTarget] = useState<MeetingAiId | null>(null);
   const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
   const promptFor = (member: MeetingMember) => summonPrompt({
@@ -216,9 +223,14 @@ function SummonBar({ data, active, busy, speaking, onSpeak }: { data: MeetingRoo
         </button>
       ))}
       {active.meeting.status === 'open' && (
-        <button type="button" className="primary meetDeepseekSpeak" disabled={busy} onClick={onSpeak} data-testid="deepseek-speak-seat" aria-label="讓站內 DeepSeek 讀這場會議並發言">
-          {speaking ? 'DeepSeek 思考中…' : '讓 DeepSeek 發言'}
-        </button>
+        <div className="meetSpeakPick">
+          <select value={speakAi} onChange={(e) => onSpeakAi(e.target.value as MeetingAiId)} aria-label="選擇要發言的 AI" data-testid="speak-ai-select">
+            {MEETING_AI_MEMBERS.map((m) => <option key={m.id} value={m.id}>{m.shortName}</option>)}
+          </select>
+          <button type="button" className="primary meetDeepseekSpeak" disabled={busy} onClick={onSpeak} data-testid="deepseek-speak-seat" aria-label={'讓 ' + (memberById(speakAi)?.shortName ?? speakAi) + ' 讀這場會議並發言'}>
+            {speaking ? (memberById(speakAi)?.shortName ?? speakAi) + ' 思考中…' : '讓 ' + (memberById(speakAi)?.shortName ?? speakAi) + ' 發言'}
+          </button>
+        </div>
       )}
       {member && target && (
         <Modal title={'請 ' + member.name + ' 過來'} onClose={() => setTarget(null)}>
@@ -275,14 +287,14 @@ function NewMeetingForm({ busy, onCreate }: { busy: boolean; onCreate: (title: s
   );
 }
 
-function Decisions({ data, busy, act, onSelect, hidden }: { data: MeetingRoomData; busy: boolean; act: Act; onSelect: (id: string) => void; hidden: boolean }) {
+function Decisions({ data, busy, act, onSelect, hidden, onReplied }: { data: MeetingRoomData; busy: boolean; act: Act; onSelect: (id: string) => void; hidden: boolean; onReplied: (pending: PendingMention[], triggerMessageId: string, seq: number) => void }) {
   const pending = data.active?.messages.filter((m) => m.needsDecision && !m.decisionResolved) ?? [];
   const elsewhere = data.meetings.filter((m) => m.pendingDecisions > 0 && m.id !== data.active?.meeting.id);
   const closed = data.meetings.filter((m) => m.status === 'closed').sort((a, b) => (b.closedAt ?? '').localeCompare(a.closedAt ?? ''));
   return (
     <section className="meetPanel meetScroll" role="tabpanel" aria-label="決議框" hidden={hidden} data-testid="decision-log">
       <h3>待老闆拍板</h3>
-      {pending.length > 0 && <ol className="meetThread">{pending.map((m) => <Message key={m.id} message={m} busy={busy} act={act} />)}</ol>}
+      {pending.length > 0 && <ol className="meetThread">{pending.map((m) => <Message key={m.id} message={m} busy={busy} act={act} onReplied={onReplied} />)}</ol>}
       {elsewhere.length > 0 && <p>其他會議還有：{elsewhere.map((m) => <button key={m.id} type="button" className="linkButton" onClick={() => onSelect(m.id)}>{m.title}（{m.pendingDecisions} 件）</button>)}</p>}
       {data.pendingDecisions === 0 && <p className="muted">目前沒有待拍板的事。</p>}
       <h3>會議結論</h3>
@@ -303,12 +315,16 @@ function Decisions({ data, busy, act, onSelect, hidden }: { data: MeetingRoomDat
   );
 }
 
-function DecisionReply({ message, busy, act }: { message: MeetingMessage; busy: boolean; act: Act }) {
+function DecisionReply({ message, busy, act, onReplied }: { message: MeetingMessage; busy: boolean; act: Act; onReplied: (pending: PendingMention[], triggerMessageId: string, seq: number) => void }) {
   const [reply, setReply] = useState('');
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!reply.trim()) return;
-    if (await act(replyToDecision(message.meetingId, message.id, reply), '已回覆 #' + message.seq + '，並標成已拍板。')) setReply('');
+    const result = await replyToDecision(message.meetingId, message.id, reply);
+    if (await act(Promise.resolve(result), '已回覆 #' + message.seq + '，並標成已拍板。')) {
+      setReply('');
+      if (result.ok) onReplied(result.data.pendingMentions ?? [], result.data.message.id, result.data.message.seq);
+    }
   };
   return (
     <form className="meetReply" onSubmit={(e) => void submit(e)}>
@@ -318,7 +334,7 @@ function DecisionReply({ message, busy, act }: { message: MeetingMessage; busy: 
   );
 }
 
-function Message({ message, busy, act }: { message: MeetingMessage; busy: boolean; act: Act }) {
+function Message({ message, busy, act, onReplied }: { message: MeetingMessage; busy: boolean; act: Act; onReplied: (pending: PendingMention[], triggerMessageId: string, seq: number) => void }) {
   const resolved = message.decisionResolved;
   const pending = message.needsDecision && !resolved;
   return (
@@ -335,7 +351,7 @@ function Message({ message, busy, act }: { message: MeetingMessage; busy: boolea
             </button>
           </p>
         )}
-        {pending && <DecisionReply message={message} busy={busy} act={act} />}
+        {pending && <DecisionReply message={message} busy={busy} act={act} onReplied={onReplied} />}
       </div>
     </li>
   );
@@ -353,7 +369,7 @@ function MessageBody({ content }: { content: string }) {
   );
 }
 
-function Composer({ meeting, busy, act, onSent }: { meeting: Meeting; busy: boolean; act: Act; onSent: (posted: { content: string; senderId: string }) => void }) {
+function Composer({ meeting, busy, act, status, onSent }: { meeting: Meeting; busy: boolean; act: Act; status: AiStatusMap; onSent: (posted: { pendingMentions: PendingMention[]; triggerMessageId: string; seq: number; senderId: string }) => void }) {
   const [content, setContent] = useState('');
   const [needsDecision, setNeedsDecision] = useState(false);
   const [senderId, setSenderId] = useState('boss');
@@ -375,10 +391,12 @@ function Composer({ meeting, busy, act, onSent }: { meeting: Meeting; busy: bool
   };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const posted = { content, senderId };
-    const askDeepSeekNow = senderId === 'boss' && parseMentions(content).includes('deepseek');
-    if (await act(postMessage(meeting.id, { content, needsDecision, senderId }), askDeepSeekNow ? '已送出，正在請 DeepSeek 回覆…' : '已送出。')) {
-      setContent(''); setNeedsDecision(false); setSenderId('boss'); onSent(posted);
+    const result = await postMessage(meeting.id, { content, needsDecision, senderId });
+    const pending = result.ok ? result.data.pendingMentions ?? [] : [];
+    const asking = pending.some((p) => p.configured);
+    if (await act(Promise.resolve(result), asking ? '已送出，正在請被點名的 AI 回覆…' : '已送出。')) {
+      setContent(''); setNeedsDecision(false); setSenderId('boss');
+      if (result.ok) onSent({ pendingMentions: pending, triggerMessageId: result.data.message.id, seq: result.data.message.seq, senderId });
     }
   };
   return (
@@ -392,7 +410,7 @@ function Composer({ meeting, busy, act, onSent }: { meeting: Meeting; busy: bool
       <div className="meetMentions" role="group" aria-label="點名 AI 回覆">
         {MEETING_AI_MEMBERS.map((m) => (
           <button key={m.id} type="button" className="secondaryButton" disabled={busy} onClick={() => insertMention(m.id)} data-testid={'mention-insert-' + m.id} aria-label={'插入 @' + MENTION_LABEL[m.id]}>
-            @{MENTION_LABEL[m.id]}
+            @{MENTION_LABEL[m.id]}<span className={'meetLive' + (status[m.id]?.configured ? ' on' : '')}>{replyModeLabel(status, m.id)}</span>
           </button>
         ))}
       </div>
@@ -405,7 +423,7 @@ function Composer({ meeting, busy, act, onSent }: { meeting: Meeting; busy: bool
   );
 }
 
-function Thread({ active, busy, act, reload, hidden, onPosted }: { active: Active; busy: boolean; act: Act; reload: (manual?: boolean) => Promise<void>; hidden: boolean; onPosted: (posted: { content: string; senderId: string }) => void }) {
+function Thread({ active, busy, act, reload, hidden, status, onPosted, onReplied }: { active: Active; busy: boolean; act: Act; reload: (manual?: boolean) => Promise<void>; hidden: boolean; status: AiStatusMap; onPosted: (posted: { pendingMentions: PendingMention[]; triggerMessageId: string; seq: number; senderId: string }) => void; onReplied: (pending: PendingMention[], triggerMessageId: string, seq: number) => void }) {
   const { meeting, messages, receipts } = active;
   const list = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -436,23 +454,27 @@ function Thread({ active, busy, act, reload, hidden, onPosted }: { active: Activ
         {meeting.messageCount > messages.length && <p className="muted">這場發言較多，只顯示最新 {MESSAGE_PAGE_SIZE} 則。</p>}
         {messages.length === 0
           ? <p className="muted">還沒有發言。你可以先說明今天要討論什麼，再叫 AI 過來。</p>
-          : <ol className="meetThread">{messages.map((m) => <Message key={m.id} message={m} busy={busy} act={act} />)}</ol>}
+          : <ol className="meetThread">{messages.map((m) => <Message key={m.id} message={m} busy={busy} act={act} onReplied={onReplied} />)}</ol>}
         <div ref={end} className="meetEnd" />
       </div>
       {away && <button type="button" className="secondaryButton meetJump" onClick={() => setAway(false)}>看最新發言 ↓</button>}
-      {meeting.status === 'open' ? <Composer meeting={meeting} busy={busy} act={act} onSent={(posted) => { setAway(false); onPosted(posted); }} /> : <p className="muted meetClosed">這場會議已經關閉，不能再發言。待拍板的事仍可以拍板。</p>}
+      {meeting.status === 'open' ? <Composer meeting={meeting} busy={busy} act={act} status={status} onSent={(posted) => { setAway(false); onPosted(posted); }} /> : <p className="muted meetClosed">這場會議已經關閉，不能再發言。待拍板的事仍可以拍板。</p>}
     </section>
   );
 }
 
 export function MeetingPage() {
-  const { data, error, refreshing, select, reload, refreshNow } = useMeetingRoom();
+  const [fastPoll, setFastPoll] = useState(false);
+  const { data, error, refreshing, select, reload, refreshNow } = useMeetingRoom(fastPoll);
   const desktop = useIsDesktop();
   const [chosenTab, setTab] = useState<Tab>('table');
   const [dialog, setDialog] = useState<'new' | 'close' | null>(null);
   const [busy, setBusy] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [speakAi, setSpeakAi] = useState<MeetingAiId>('deepseek');
+  const [replying, setReplying] = useState<MeetingAiId[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const webhookWait = useRef<{ aiIds: MeetingAiId[]; afterSeq: number; until: number } | null>(null);
   // 電腦版左邊固定是會議桌，右邊只在對話與決議之間切換。
   const tab: Tab = desktop && chosenTab === 'table' ? 'thread' : chosenTab;
 
@@ -490,23 +512,79 @@ export function MeetingPage() {
   };
   const openDialog = (which: 'new' | 'close') => { setNotice(null); setDialog(which); };
   const openMeeting = (id: string) => { select(id); setTab('thread'); };
-  const speakDeepSeek = async (force = false) => {
+  const speakSelected = async () => {
     const meeting = data?.active?.meeting;
-    if (!meeting || meeting.status !== 'open' || speaking) return;
-    if (!force && busy) return;
+    if (!meeting || meeting.status !== 'open' || speaking || busy) return;
+    const name = memberById(speakAi)?.shortName ?? speakAi;
     setSpeaking(true);
     setTab('thread');
-    await act(askDeepSeek(meeting.id), 'DeepSeek 已讀完這場會議並發言。');
+    setReplying([speakAi]);
+    const afterSeq = meeting.messageCount;
+    const result = await respondAi(meeting.id, speakAi);
+    await reload();
+    if (!result.ok) {
+      setNotice({ ok: false, text: result.message });
+      setReplying([]);
+    } else if (result.data.status === 'dispatched' || result.data.status === 'already_dispatched') {
+      setNotice({ ok: true, text: '已叫醒 ' + name + '，正在等它回覆…' });
+      webhookWait.current = { aiIds: [speakAi], afterSeq, until: Date.now() + WEBHOOK_WAIT_MS };
+      setFastPoll(true);
+    } else {
+      setNotice({ ok: true, text: name + ' 已讀完這場會議並發言。' });
+      setReplying([]);
+    }
     setSpeaking(false);
   };
-  const onPosted = (posted: { content: string; senderId: string }) => {
-    // 送出當下 busy 可能還是 true，點名 DeepSeek 時仍要接著請它回覆。
-    if (posted.senderId === 'boss' && parseMentions(posted.content).includes('deepseek')) void speakDeepSeek(true);
+  const followMentions = async (pending: PendingMention[], triggerMessageId: string, seq: number) => {
+    const meeting = data?.active?.meeting;
+    if (!meeting || pending.length === 0) return;
+    const missing = pending.filter((p) => !p.configured).map((p) => p.aiId);
+    if (missing.length) setNotice({ ok: false, text: unconfiguredNotice(missing) });
+    const api = pending.filter((p) => p.configured && p.mode === 'api');
+    const hooks = pending.filter((p) => p.configured && p.mode === 'webhook');
+    const waiting = [...api, ...hooks].map((p) => p.aiId);
+    if (waiting.length) {
+      setTab('thread');
+      setReplying(waiting);
+    }
+    await Promise.all(api.map(async (item) => {
+      const result = await respondAi(meeting.id, item.aiId, triggerMessageId);
+      if (!result.ok) setNotice({ ok: false, text: result.message });
+      await reload();
+      setReplying((cur) => cur.filter((id) => id !== item.aiId));
+    }));
+    if (hooks.length) {
+      webhookWait.current = { aiIds: hooks.map((h) => h.aiId), afterSeq: seq, until: Date.now() + WEBHOOK_WAIT_MS };
+      setFastPoll(true);
+    } else if (api.length === 0) {
+      setReplying([]);
+    }
   };
+  const onPosted = (posted: { pendingMentions: PendingMention[]; triggerMessageId: string; seq: number; senderId: string }) => {
+    if (posted.senderId === 'boss') void followMentions(posted.pendingMentions, posted.triggerMessageId, posted.seq);
+  };
+
+  useEffect(() => {
+    const wait = webhookWait.current;
+    if (!wait) return;
+    const arrived = wait.aiIds.filter((id) => data?.active?.messages.some((m) => m.senderId === id && m.seq > wait.afterSeq));
+    if (arrived.length) {
+      wait.aiIds = wait.aiIds.filter((id) => !arrived.includes(id));
+      setReplying((cur) => cur.filter((id) => !arrived.includes(id)));
+    }
+    if (wait.aiIds.length === 0 || Date.now() > wait.until) {
+      const leftover = wait.aiIds;
+      webhookWait.current = null;
+      setFastPoll(false);
+      setReplying((cur) => cur.filter((id) => !leftover.includes(id)));
+    }
+  }, [data]);
 
   const active = data?.active ?? null;
   const canClose = active?.meeting.status === 'open';
   const canSpeak = Boolean(canClose && !busy);
+  const status = aiStatusOf(data);
+  const replyLabel = replying.map((id) => memberById(id)?.shortName ?? id).join('、');
   const tabs: [id: Tab, label: string, badge?: number][] = [
     ...(desktop ? [] : [['table', '🪑 圓桌與叫人'] as [Tab, string]]),
     ['thread', '💬 對話' + (active ? '（' + active.meeting.messageCount + '）' : '')],
@@ -521,13 +599,17 @@ export function MeetingPage() {
         {data && <MeetingBar data={data} onSelect={select} />}
         <div className="meetActions">
           <button type="button" className="primary meetBlue" onClick={() => openDialog('new')} data-testid="open-new"><Plus size={16} aria-hidden="true" />開新會議</button>
-          <button type="button" className="primary meetDeepseekSpeak" disabled={!canSpeak} onClick={() => void speakDeepSeek()} data-testid="deepseek-speak" aria-label="讓站內 DeepSeek 讀這場會議並發言">
-            {speaking ? 'DeepSeek 思考中…' : '讓 DeepSeek 發言'}
+          <select className="meetSpeakSelect" value={speakAi} onChange={(e) => setSpeakAi(e.target.value as MeetingAiId)} aria-label="選擇要發言的 AI" data-testid="speak-ai-select-top" disabled={!canSpeak}>
+            {MEETING_AI_MEMBERS.map((m) => <option key={m.id} value={m.id}>{m.shortName}</option>)}
+          </select>
+          <button type="button" className="primary meetDeepseekSpeak" disabled={!canSpeak} onClick={() => void speakSelected()} data-testid="deepseek-speak" aria-label={'讓 ' + (memberById(speakAi)?.shortName ?? speakAi) + ' 讀這場會議並發言'}>
+            {speaking ? (memberById(speakAi)?.shortName ?? speakAi) + ' 思考中…' : '讓 ' + (memberById(speakAi)?.shortName ?? speakAi) + ' 發言'}
           </button>
           <button type="button" className="secondaryButton" disabled={!canClose} onClick={() => openDialog('close')} data-testid="open-close">關閉會議</button>
           <button type="button" className={'secondaryButton' + (refreshing ? ' spin' : '')} disabled={refreshing} onClick={() => void refreshNow()} aria-label={refreshing ? '重新整理中' : '重新整理'} aria-busy={refreshing} data-testid="reload-meeting"><RefreshCw size={16} aria-hidden="true" /><span>{refreshing ? '重新整理中…' : '重新整理'}</span></button>
         </div>
       </header>
+      {replyLabel && <p className="meetNotice meetReplyLive" role="status" data-testid="ai-replying">{replyLabel} 回覆中…</p>}
       {error && (
         <p className="meetNotice bad" role="alert" data-testid="meeting-error">
           {error.startsWith('重新整理失敗')
@@ -548,13 +630,13 @@ export function MeetingPage() {
           </div>
           <section className="meetLeft" aria-label="圓桌與叫人" hidden={!desktop && tab !== 'table'}>
             {active
-              ? <><OvalTable data={data} active={active} /><SummonBar key={active.meeting.id} data={data} active={active} busy={busy} speaking={speaking} onSpeak={() => void speakDeepSeek()} /></>
+              ? <><OvalTable data={data} active={active} /><SummonBar key={active.meeting.id} data={data} active={active} busy={busy} speaking={speaking} speakAi={speakAi} onSpeakAi={setSpeakAi} onSpeak={() => void speakSelected()} /></>
               : <EmptyState title="目前沒有進行中的會議">按上面的「開新會議」就能開始。</EmptyState>}
           </section>
           {active
-            ? <Thread key={active.meeting.id} active={active} busy={busy} act={act} reload={reload} hidden={tab !== 'thread'} onPosted={onPosted} />
+            ? <Thread key={active.meeting.id} active={active} busy={busy} act={act} reload={reload} hidden={tab !== 'thread'} status={status} onPosted={onPosted} onReplied={(pending, triggerMessageId, seq) => void followMentions(pending, triggerMessageId, seq)} />
             : <section className="meetPanel" role="tabpanel" aria-label="對話" hidden={tab !== 'thread'}><p className="muted meetClosed">開會後，對話會出現在這裡。</p></section>}
-          <Decisions data={data} busy={busy} act={act} onSelect={openMeeting} hidden={tab !== 'decisions'} />
+          <Decisions data={data} busy={busy} act={act} onSelect={openMeeting} hidden={tab !== 'decisions'} onReplied={(pending, triggerMessageId, seq) => void followMentions(pending, triggerMessageId, seq)} />
         </div>
       )}
       {dialog === 'new' && <Modal title="開新會議" onClose={() => setDialog(null)}><NewMeetingForm busy={busy} onCreate={create} />{problem}</Modal>}

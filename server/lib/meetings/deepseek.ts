@@ -163,7 +163,7 @@ async function speak(client: SqlClient, id: string, auth: Principal, env: Env, d
       await finish(409, 'meeting_closed');
       return (await getMeeting(client, WORKSPACE, id)) ? errorResponse(409, 'meeting_closed', '這場會議已經關閉。') : notFound();
     }
-    const room: MeetingRoomData | null = await loadRoom(client, id, deps);
+    const room: MeetingRoomData | null = await loadRoom(client, id, deps, env);
     await finish(201);
     return jsonResponse(201, { ok: true, data: { message, room } });
   } catch (error) {

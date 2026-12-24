@@ -21,6 +21,10 @@ afterEach(() => vi.restoreAllMocks());
 describe('budget limits settings', () => {
   it('uses conservative built-in defaults when nothing is configured', () => {
     expect(resolveLimits({}, 'deepseek')).toEqual(DEFAULT_LIMITS.deepseek);
+    expect(DEFAULT_LIMITS.anthropic).toEqual({ daily: 10, monthly: 100 });
+    expect(DEFAULT_LIMITS.muse).toEqual({ daily: 20, monthly: 200 });
+    expect(resolveLimits({}, 'anthropic')).toEqual({ daily: 10, monthly: 100 });
+    expect(resolveLimits({}, 'muse')).toEqual({ daily: 20, monthly: 200 });
   });
 
   it('accepts per-service overrides and ignores invalid values', () => {
