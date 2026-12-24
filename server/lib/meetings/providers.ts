@@ -5,7 +5,7 @@ import type { Env } from '../auth/config';
 import { MEETING_TEXT_MAX, memberById, mentionsMember, taipeiTime, type Meeting, type MeetingAiId, type MeetingMessage } from '../../../src/meeting/model';
 import { callDeepSeekChat, DeepSeekError } from '../deepseek/client';
 import { MOLTIAI_SIGNATURE_HEADER, signMeetingWebhook, unixSeconds } from './hmac';
-import { aiReadiness } from './registry';
+import { aiReadiness, isCopilotOpenAiProxy } from './registry';
 
 export const API_TIMEOUT_MS = 45_000;
 export const WEBHOOK_TIMEOUT_MS = 10_000;
@@ -17,6 +17,8 @@ export const DEFAULT_GEMINI_MEETING_MODEL = 'gemini-2.5-flash';
 export const DEFAULT_ANTHROPIC_MEETING_MODEL = 'claude-sonnet-4-5';
 export const DEFAULT_MUSE_MODEL = 'muse';
 export const DEFAULT_COPILOT_MODEL = 'copilot';
+/** 與 Claude 會議室回覆相同的輸出上限，避免代班回覆過長。 */
+export const MEETING_MAX_TOKENS = 1500;
 
 export class ProviderError extends Error {
   readonly configured: boolean;
@@ -67,6 +69,24 @@ export function buildMeetingSystemPrompt(aiId: MeetingAiId): string {
     '請只輸出一個 JSON 物件，不要加其他文字：{"content":"你的發言","needsDecision":false}',
     'content 是要寫進會議室的發言，最多 4000 字；needsDecision 在需要老闆拍板時為 true。',
   ].join('\n');
+}
+
+/** Copilot 真實端點未設定、改由 ChatGPT 代班時使用。全程台灣繁體中文，且不得冒充原生 Microsoft Copilot。 */
+export function buildCopilotProxySystemPrompt(): string {
+  return [
+    '你是 Copilot（MoltiAI 文件與數據報告負責人，目前暫由 ChatGPT 模型代班），成員代號 copilot。你不是老闆，也不能代替老闆拍板。',
+    '請用台灣繁體中文精簡回覆，只根據下面提供的會議標題、議題、狀態與發言內容。',
+    '不要捏造數字、客戶、營收、進度、回覆、會議或結論。不知道的數字一律寫「未知」。',
+    '回覆開頭必須加上「【ChatGPT 代班】」，不可假裝自己是原生 Microsoft Copilot。',
+    '若有需要老闆決定的事項，請明確標出，並把 needsDecision 設為 true。',
+    '對外寄信、發布、付款、報價都要等老闆核准。',
+    '請只輸出一個 JSON 物件，不要加其他文字：{"content":"【ChatGPT 代班】你的發言","needsDecision":false}',
+    'content 是要寫進會議室的發言，最多 4000 字；needsDecision 在需要老闆拍板時為 true。',
+  ].join('\n');
+}
+
+export function meetingSystemPrompt(env: Env, aiId: MeetingAiId): string {
+  return aiId === 'copilot' && isCopilotOpenAiProxy(env) ? buildCopilotProxySystemPrompt() : buildMeetingSystemPrompt(aiId);
 }
 
 export function buildMeetingUserPrompt(
@@ -163,6 +183,7 @@ async function callOpenAiCompatible(
   prompt: string,
   fetchImpl: typeof fetch,
   label: string,
+  maxTokens?: number,
 ): Promise<string> {
   try {
     const response = await fetchWithTimeout(fetchImpl, url, {
@@ -173,6 +194,7 @@ async function callOpenAiCompatible(
         messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }],
         stream: false,
         temperature: 0.3,
+        ...(maxTokens ? { max_tokens: maxTokens } : {}),
       }),
     }, API_TIMEOUT_MS);
     if (!response.ok) throw new ProviderError(label + ' API returned HTTP ' + response.status, true);
@@ -307,8 +329,14 @@ async function callCopilot(env: Env, system: string, prompt: string, fetchImpl: 
   }
   const base = env.COPILOT_API_BASE_URL?.trim();
   const key = env.COPILOT_API_KEY?.trim();
-  if (!base || !key) throw new ProviderError('Copilot is not configured', false);
-  return callOpenAiCompatible(completionsUrl(base), key, env.COPILOT_MODEL?.trim() || DEFAULT_COPILOT_MODEL, system, prompt, fetchImpl, 'Copilot');
+  if (base && key) {
+    return callOpenAiCompatible(completionsUrl(base), key, env.COPILOT_MODEL?.trim() || DEFAULT_COPILOT_MODEL, system, prompt, fetchImpl, 'Copilot');
+  }
+  if (!isCopilotOpenAiProxy(env)) throw new ProviderError('Copilot is not configured', false);
+  const openaiKey = env.OPENAI_API_KEY?.trim();
+  if (!openaiKey) throw new ProviderError('Copilot is not configured', false);
+  const model = env.COPILOT_OPENAI_MODEL?.trim() || env.OPENAI_MEETING_MODEL?.trim() || DEFAULT_OPENAI_MEETING_MODEL;
+  return callOpenAiCompatible(OPENAI_CHAT_URL, openaiKey, model, system, prompt, fetchImpl, 'Copilot', MEETING_MAX_TOKENS);
 }
 
 export interface WebhookDispatchResult { ok: boolean }

@@ -7,8 +7,8 @@ import { AI_CONTACTS } from '../config/ai-contacts';
 import { EmptyState, LoadingState } from '../components/ui';
 import { closeMeeting, createMeeting, fetchRoom, markRead, postMessage, replyToDecision, resolveDecision, respondAi, type ApiResult } from '../meeting/client';
 import {
-  ACTIVE_MINUTES, emptyAiStatus, isRecentlyActive, MCP_MEETING_PATH, MEETING_AI_MEMBERS, MEETING_MEMBERS, MEETING_TEXT_MAX, MEETING_TITLE_MAX, MEETING_TOPIC_MAX,
-  MENTION_LABEL, mentionInsert, memberById, memberName, MESSAGE_PAGE_SIZE, splitMentionParts, summonNote, summonPrompt, taipeiTime, truncate, unreadLabel,
+  ACTIVE_MINUTES, aiStatusLabel, emptyAiStatus, isLiveAiStatus, isRecentlyActive, MCP_MEETING_PATH, MEETING_AI_MEMBERS, MEETING_MEMBERS, MEETING_TEXT_MAX, MEETING_TITLE_MAX, MEETING_TOPIC_MAX,
+  MENTION_LABEL, mentionInsert, memberById, memberName, MESSAGE_PAGE_SIZE, MUSE_LOCAL_DAEMON_HINT, splitMentionParts, summonNote, summonPrompt, taipeiTime, truncate, unreadLabel,
   type AiStatusMap, type Meeting, type MeetingAiId, type MeetingMember, type MeetingMessage, type MeetingRoomData, type PendingMention,
 } from '../meeting/model';
 import '../meeting/meeting.css';
@@ -20,9 +20,10 @@ const WEBHOOK_WAIT_MS = 60_000;
 const IDLE_MS = 10 * 60_000;
 
 const aiStatusOf = (data: MeetingRoomData | null): AiStatusMap => data?.aiStatus ?? emptyAiStatus();
-const replyModeLabel = (status: AiStatusMap, id: MeetingAiId): string => (status[id]?.configured ? '即時' : 'MCP/手動');
+const replyModeLabel = (status: AiStatusMap, id: MeetingAiId): string => aiStatusLabel(status[id]);
 const unconfiguredNotice = (ids: MeetingAiId[]): string =>
   ids.map((id) => (memberById(id)?.shortName ?? id) + ' 尚未設定站內即時回覆，仍可用 MCP 或「叫人過來」。').join('');
+const waitsForReply = (mode: PendingMention['mode']): boolean => mode === 'webhook' || mode === 'local_daemon';
 
 type Active = NonNullable<MeetingRoomData['active']>;
 type Tab = 'table' | 'thread' | 'decisions';
@@ -167,7 +168,7 @@ function Seat({ member, active, data }: { member: MeetingMember; active: Active;
     <li className="meetSeat" data-testid={'seat-' + member.id} title={member.name + '｜' + member.role + '\n' + activity}>
       <Avatar member={member} on={on} />
       <div>
-        <strong>{member.id === 'boss' ? member.name : member.shortName}{live && <span className={'meetLive' + (live === '即時' ? ' on' : '')} data-testid={'live-' + member.id}>{live}</span>}</strong>
+        <strong>{member.id === 'boss' ? member.name : member.shortName}{live && <span className={'meetLive' + (isLiveAiStatus(aiStatusOf(data)[member.id as MeetingAiId]) ? ' on' : '')} data-testid={'live-' + member.id} title={live}>{live}</span>}</strong>
         {data.coordinator.id === member.id
           ? <span className="meetHost" title="協調中心主持人"><Crown size={11} aria-hidden="true" /><span>主持人</span></span>
           : <small className="meetRole">{member.role}</small>}
@@ -410,7 +411,7 @@ function Composer({ meeting, busy, act, status, onSent }: { meeting: Meeting; bu
       <div className="meetMentions" role="group" aria-label="點名 AI 回覆">
         {MEETING_AI_MEMBERS.map((m) => (
           <button key={m.id} type="button" className="secondaryButton" disabled={busy} onClick={() => insertMention(m.id)} data-testid={'mention-insert-' + m.id} aria-label={'插入 @' + MENTION_LABEL[m.id]}>
-            @{MENTION_LABEL[m.id]}<span className={'meetLive' + (status[m.id]?.configured ? ' on' : '')}>{replyModeLabel(status, m.id)}</span>
+            @{MENTION_LABEL[m.id]}<span className={'meetLive' + (isLiveAiStatus(status[m.id]) ? ' on' : '')} title={replyModeLabel(status, m.id)}>{replyModeLabel(status, m.id)}</span>
           </button>
         ))}
       </div>
@@ -526,7 +527,9 @@ export function MeetingPage() {
       setNotice({ ok: false, text: result.message });
       setReplying([]);
     } else if (result.data.status === 'dispatched' || result.data.status === 'already_dispatched') {
-      setNotice({ ok: true, text: '已叫醒 ' + name + '，正在等它回覆…' });
+      const localDaemon = result.data.mode === 'local_daemon' || (aiStatusOf(data).muse?.mode === 'local_daemon' && speakAi === 'muse');
+      const hint = typeof result.data.message === 'string' ? result.data.message : (localDaemon ? MUSE_LOCAL_DAEMON_HINT : '已叫醒 ' + name + '，正在等它回覆…');
+      setNotice({ ok: true, text: hint });
       webhookWait.current = { aiIds: [speakAi], afterSeq, until: Date.now() + WEBHOOK_WAIT_MS };
       setFastPoll(true);
     } else {
@@ -541,12 +544,13 @@ export function MeetingPage() {
     const missing = pending.filter((p) => !p.configured).map((p) => p.aiId);
     if (missing.length) setNotice({ ok: false, text: unconfiguredNotice(missing) });
     const api = pending.filter((p) => p.configured && p.mode === 'api');
-    const hooks = pending.filter((p) => p.configured && p.mode === 'webhook');
+    const hooks = pending.filter((p) => p.configured && waitsForReply(p.mode));
     const waiting = [...api, ...hooks].map((p) => p.aiId);
     if (waiting.length) {
       setTab('thread');
       setReplying(waiting);
     }
+    if (hooks.some((h) => h.mode === 'local_daemon')) setNotice({ ok: true, text: MUSE_LOCAL_DAEMON_HINT });
     await Promise.all(api.map(async (item) => {
       const result = await respondAi(meeting.id, item.aiId, triggerMessageId);
       if (!result.ok) setNotice({ ok: false, text: result.message });

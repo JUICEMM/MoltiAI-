@@ -63,7 +63,7 @@
 .meetSeat > div { display: grid; gap: 1px; justify-items: start; min-width: 0; }
 .meetSeat strong, .meetSeat small, .meetBubble { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meetSeat strong { font-size: 14px; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
-.meetLive { flex: none; font-size: 10px; font-weight: 700; line-height: 1.2; padding: 0 5px; border-radius: 999px; background: var(--surface-3); color: var(--text-muted); }
+.meetLive { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: 700; line-height: 1.2; padding: 0 5px; border-radius: 999px; background: var(--surface-3); color: var(--text-muted); }
 .meetLive.on { background: #12351f; color: var(--success); }
 .meetSpeakPick { grid-column: 1 / -1; display: flex; gap: 6px; }
 .meetSpeakPick select, .meetSpeakSelect { min-width: 0; font-size: 13px; }

@@ -10,14 +10,15 @@ import { checkBudget, recordOutcome, type BudgetRequest } from '../../../service
 import type { ServiceId } from '../../../services/budget/limits';
 import { claimAiReply, finishAiReply, getMeeting, getMessage, insertMessage, listMessages, releaseAiReplyClaim } from '../../../services/db/meetings';
 import {
-  MEETING_ID_PATTERN, MESSAGE_ID_PATTERN, memberById,
+  hasUnansweredMention, MEETING_ID_PATTERN, MESSAGE_ID_PATTERN, MESSAGE_PAGE_SIZE, memberById,
+  MUSE_LOCAL_DAEMON_HINT, MUSE_LOCAL_DAEMON_MENTION, withCopilotProxyPrefix,
   type MeetingAiId, type MeetingMessage, type MeetingRoomData,
 } from '../../../src/meeting/model';
 import {
-  buildMeetingSystemPrompt, buildMeetingUserPrompt, dispatchMeetingWebhook, generateApiReply,
+  buildMeetingUserPrompt, dispatchMeetingWebhook, generateApiReply, meetingSystemPrompt,
   manualMentionEvent, mentionEvent, ProviderError, WEBHOOK_TIMEOUT_MS,
 } from './providers';
-import { aiReadiness, isMeetingAiId, unconfiguredMessage } from './registry';
+import { aiReadiness, isCopilotOpenAiProxy, isMeetingAiId, unconfiguredMessage } from './registry';
 import { DB_ERROR, loadRoom, logDbError, readyDb, WORKSPACE, type MeetingDeps } from './store';
 
 type Auth = Principal | null | undefined;
@@ -131,11 +132,56 @@ async function respond(
       return jsonResponse(202, { ok: true, data: { status: 'dispatched', aiId } });
     }
 
+    if (readiness.mode === 'local_daemon') {
+      return await respondMuseLocalDaemon(client, meeting.id, trigger, triggerMessageId, env, deps, release);
+    }
+
     return await replyWithApi(client, meeting.id, aiId, trigger, triggerMessageId, auth, env, deps, release);
   } catch (error) {
     await release();
     throw error;
   }
+}
+
+/** 探吉本機監聽：不呼叫外部 API，只留下點名並請前端輪詢等它自己寫回覆。 */
+async function respondMuseLocalDaemon(
+  client: SqlClient,
+  meetingId: string,
+  trigger: MeetingMessage | null,
+  triggerMessageId: string | null,
+  env: Env,
+  deps: RespondDeps,
+  release: () => Promise<void>,
+): Promise<Response> {
+  const meeting = await getMeeting(client, WORKSPACE, meetingId);
+  if (!meeting) {
+    await release();
+    return notFound();
+  }
+  if (!trigger) {
+    const recent = await listMessages(client, WORKSPACE, meetingId, MESSAGE_PAGE_SIZE);
+    if (!hasUnansweredMention(recent, 'muse')) {
+      const boss = memberById('boss');
+      if (!boss) {
+        await release();
+        return errorResponse(500, 'boss_member_missing', '會議室找不到老闆身分。');
+      }
+      const posted = await insertMessage(client, WORKSPACE, meetingId, {
+        senderId: boss.id, senderName: boss.name, roleLabel: boss.role, content: MUSE_LOCAL_DAEMON_MENTION, needsDecision: false,
+      });
+      if (!posted) {
+        await release();
+        return (await getMeeting(client, WORKSPACE, meetingId)) ? errorResponse(409, 'meeting_closed', '這場會議已經關閉。') : notFound();
+      }
+    }
+  } else if (triggerMessageId) {
+    await finishAiReply(client, WORKSPACE, meetingId, triggerMessageId, 'muse', 'dispatched', null);
+  }
+  const room: MeetingRoomData | null = await loadRoom(client, meetingId, deps, env);
+  return jsonResponse(202, {
+    ok: true,
+    data: { status: 'dispatched', aiId: 'muse', mode: 'local_daemon', message: MUSE_LOCAL_DAEMON_HINT, room },
+  });
 }
 
 async function replyWithApi(
@@ -155,7 +201,7 @@ async function replyWithApi(
     return notFound();
   }
 
-  const budgetService = BUDGET_SERVICE[aiId];
+  const budgetService = aiId === 'copilot' && isCopilotOpenAiProxy(env) ? 'openai' : BUDGET_SERVICE[aiId];
   const workspaceId = workspaceIdFor(auth);
   if (!workspaceId) {
     await release();
@@ -190,7 +236,7 @@ async function replyWithApi(
     const event = trigger ? mentionEvent(meeting, trigger, deps.now ?? new Date()) : undefined;
     let parsed;
     try {
-      parsed = await generateApiReply(env, aiId, buildMeetingSystemPrompt(aiId), prompt, deps.fetchImpl ?? fetch, event);
+      parsed = await generateApiReply(env, aiId, meetingSystemPrompt(env, aiId), prompt, deps.fetchImpl ?? fetch, event);
     } catch (error) {
       const configured = error instanceof ProviderError ? error.configured : true;
       console.error('[meetings] ' + aiId + ' respond failed:', error instanceof Error ? error.name : 'unknown');
@@ -220,8 +266,11 @@ async function replyWithApi(
       await release();
       return errorResponse(500, 'ai_member_missing', '會議室找不到這位 AI 成員。');
     }
+    const proxied = aiId === 'copilot' && isCopilotOpenAiProxy(env);
+    const content = proxied ? withCopilotProxyPrefix(parsed.content) : parsed.content;
+    const roleLabel = proxied ? member.role + '｜ChatGPT 代班' : member.role;
     const message = await insertMessage(client, WORKSPACE, meetingId, {
-      senderId: member.id, senderName: member.name, roleLabel: member.role, content: parsed.content, needsDecision: parsed.needsDecision,
+      senderId: member.id, senderName: member.name, roleLabel, content, needsDecision: parsed.needsDecision,
     });
     if (!message) {
       await finishBudget?.(409, 'meeting_closed');
@@ -231,7 +280,7 @@ async function replyWithApi(
     if (triggerMessageId) await finishAiReply(client, WORKSPACE, meetingId, triggerMessageId, aiId, 'replied', message.id);
     const room: MeetingRoomData | null = await loadRoom(client, meetingId, deps, env);
     await finishBudget?.(201);
-    return jsonResponse(201, { ok: true, data: { status: 'replied', message, room } });
+    return jsonResponse(201, { ok: true, data: { status: 'replied', message, room, ...(proxied ? { proxiedBy: 'openai' as const } : {}) } });
   } catch (error) {
     await finishBudget?.(502, 'meetings_db_error');
     await release();

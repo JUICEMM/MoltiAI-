@@ -58,11 +58,11 @@ describe('七位 AI 即時回覆', () => {
 
   it('就緒狀態只回 configured 與 mode，不含金鑰', () => {
     const env = { OPENAI_API_KEY: OPENAI_KEY, GROK_MEETING_WEBHOOK_URL: GROK_URL, GROK_MEETING_WEBHOOK_SECRET: GROK_SECRET };
-    expect(aiReadiness(env, 'chatgpt')).toEqual({ configured: true, mode: 'api' });
-    expect(aiReadiness(env, 'grok')).toEqual({ configured: true, mode: 'webhook' });
-    expect(aiReadiness(env, 'claude')).toEqual({ configured: false, mode: 'unconfigured' });
-    expect(aiReadiness({ MUSE_WEBHOOK_URL: MUSE_URL }, 'muse')).toEqual({ configured: false, mode: 'unconfigured' });
-    expect(aiReadiness({ MUSE_WEBHOOK_URL: MUSE_URL, MUSE_WEBHOOK_SECRET: MUSE_SECRET }, 'muse')).toEqual({ configured: true, mode: 'webhook' });
+    expect(aiReadiness(env, 'chatgpt')).toEqual({ configured: true, mode: 'api', label: '即時' });
+    expect(aiReadiness(env, 'grok')).toEqual({ configured: true, mode: 'webhook', label: '即時' });
+    expect(aiReadiness(env, 'claude')).toEqual({ configured: false, mode: 'unconfigured', label: 'MCP/手動' });
+    expect(aiReadiness({ MUSE_WEBHOOK_URL: MUSE_URL }, 'muse')).toEqual({ configured: false, mode: 'unconfigured', label: 'MCP/手動' });
+    expect(aiReadiness({ MUSE_WEBHOOK_URL: MUSE_URL, MUSE_WEBHOOK_SECRET: MUSE_SECRET }, 'muse')).toEqual({ configured: true, mode: 'webhook', label: '即時' });
     expect(JSON.stringify(getAiStatus(env))).not.toMatch(/test-openai|secret|example\.test/);
   });
 
@@ -72,8 +72,8 @@ describe('七位 AI 即時回覆', () => {
     const boss = await post(id, { content: '@ChatGPT @Claude 請看', senderId: 'boss' }, env);
     expect(boss.status).toBe(201);
     expect(((await boss.json()) as { data: { pendingMentions: { aiId: string; configured: boolean }[] } }).data.pendingMentions).toEqual([
-      { aiId: 'chatgpt', configured: true, mode: 'api' },
-      { aiId: 'claude', configured: false, mode: 'unconfigured' },
+      { aiId: 'chatgpt', configured: true, mode: 'api', label: '即時' },
+      { aiId: 'claude', configured: false, mode: 'unconfigured', label: 'MCP/手動' },
     ]);
     const ai = await post(id, { content: '@ChatGPT 請接手', senderId: 'claude' }, env);
     expect(((await ai.json()) as { data: { pendingMentions: unknown[] } }).data.pendingMentions).toEqual([]);
@@ -86,7 +86,7 @@ describe('七位 AI 即時回覆', () => {
     const reply = await handleReplyToDecision(req({ content: '@Gemini 請評估' }), id, '1', user, { GEMINI_API_KEY: 'test-gemini' }, deps());
     expect(reply.status).toBe(201);
     expect(((await reply.json()) as { data: { pendingMentions: { aiId: string }[] } }).data.pendingMentions).toEqual([
-      { aiId: 'gemini', configured: true, mode: 'api' },
+      { aiId: 'gemini', configured: true, mode: 'api', label: '即時' },
     ]);
   });
 
@@ -94,7 +94,7 @@ describe('七位 AI 即時回覆', () => {
     await create();
     const res = await handleGetRoom(new Request(URL_BASE), user, { OPENAI_API_KEY: OPENAI_KEY }, deps());
     const data = ((await res.json()) as { data: MeetingRoomData }).data;
-    expect(data.aiStatus.chatgpt).toEqual({ configured: true, mode: 'api' });
+    expect(data.aiStatus.chatgpt).toEqual({ configured: true, mode: 'api', label: '即時' });
     expect(data.aiStatus.copilot.configured).toBe(false);
     expect(JSON.stringify(data.aiStatus)).not.toContain(OPENAI_KEY);
   });
@@ -249,5 +249,90 @@ describe('七位 AI 即時回覆', () => {
   it('未登入不能叫 AI 回覆', async () => {
     const id = await create();
     expect((await respond(id, { aiId: 'chatgpt' }, { OPENAI_API_KEY: OPENAI_KEY }, vi.fn() as unknown as typeof fetch, null)).status).toBe(401);
+  });
+
+  it('COPILOT_PROXY_VIA_OPENAI 時代班標籤、前綴與 OpenAI 呼叫；真實 Copilot 金鑰優先', async () => {
+    const proxyEnv = { COPILOT_PROXY_VIA_OPENAI: 'TRUE', OPENAI_API_KEY: OPENAI_KEY };
+    expect(aiReadiness(proxyEnv, 'copilot')).toEqual({ configured: true, mode: 'api', label: '即時（ChatGPT 代班）', proxiedBy: 'openai' });
+    expect(aiReadiness({ COPILOT_PROXY_VIA_OPENAI: '1', OPENAI_API_KEY: OPENAI_KEY }, 'copilot').label).toBe('即時（ChatGPT 代班）');
+    expect(aiReadiness({ COPILOT_PROXY_VIA_OPENAI: 'true' }, 'copilot')).toEqual({ configured: false, mode: 'unconfigured', label: 'MCP/手動' });
+    expect(aiReadiness({
+      COPILOT_API_BASE_URL: 'https://copilot.example.test', COPILOT_API_KEY: 'test-copilot-api-key-not-a-real-secret',
+      COPILOT_PROXY_VIA_OPENAI: 'true', OPENAI_API_KEY: OPENAI_KEY,
+    }, 'copilot')).toEqual({ configured: true, mode: 'api', label: '即時' });
+
+    const id = await create();
+    const posted = await post(id, { content: '@Copilot 請整理文件重點', senderId: 'boss' }, proxyEnv);
+    expect(((await posted.json()) as { data: { pendingMentions: unknown[] } }).data.pendingMentions).toEqual([
+      { aiId: 'copilot', configured: true, mode: 'api', label: '即時（ChatGPT 代班）', proxiedBy: 'openai' },
+    ]);
+    const triggerId = ((await (await post(id, { content: '@copilot 請再補一句', senderId: 'boss' }, proxyEnv)).json()) as { data: { message: { id: string } } }).data.message.id;
+    const fetchImpl = vi.fn(async (input, init) => {
+      expect(String(input)).toBe(OPENAI_CHAT_URL);
+      const headers = new Headers(init?.headers);
+      expect(headers.get('authorization')).toBe('Bearer ' + OPENAI_KEY);
+      const body = JSON.parse(String(init?.body)) as { model?: string; max_tokens?: number; messages?: { role?: string; content?: string }[] };
+      expect(body.model).toBe('gpt-4o-mini');
+      expect(body.max_tokens).toBe(1500);
+      expect(body.messages?.[0]?.content).toContain('目前暫由 ChatGPT 模型代班');
+      expect(body.messages?.[0]?.content).toContain('台灣繁體中文');
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"content":"文件重點未知。","needsDecision":false}' } }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const res = await respond(id, { aiId: 'copilot', triggerMessageId: triggerId }, proxyEnv, fetchImpl);
+    expect(res.status).toBe(201);
+    const payload = (await res.json()) as { data: { status: string; proxiedBy?: string; message: { senderId: string; content: string; roleLabel: string } } };
+    expect(payload.data.proxiedBy).toBe('openai');
+    expect(payload.data.message).toMatchObject({ senderId: 'copilot', content: '【ChatGPT 代班】文件重點未知。' });
+    expect(payload.data.message.roleLabel).toContain('ChatGPT 代班');
+    expect(budget.audit.at(-1)).toMatchObject({ services: ['openai'], status: 'succeeded' });
+
+    const nativeFetch = vi.fn(async (input) => {
+      expect(String(input)).toBe('https://copilot.example.test/chat/completions');
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"content":"原生 Copilot 回覆。","needsDecision":false}' } }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const native = await respond(id, { aiId: 'copilot' }, {
+      COPILOT_API_BASE_URL: 'https://copilot.example.test', COPILOT_API_KEY: 'test-copilot-api-key-not-a-real-secret',
+      COPILOT_PROXY_VIA_OPENAI: 'true', OPENAI_API_KEY: OPENAI_KEY,
+    }, nativeFetch);
+    expect(native.status).toBe(201);
+    const nativePayload = (await native.json()) as { data: { message: { content: string }; proxiedBy?: string } };
+    expect(nativePayload.data).toMatchObject({ message: { content: '原生 Copilot 回覆。' } });
+    expect(nativePayload.data.proxiedBy).toBeUndefined();
+  });
+
+  it('MUSE_LOCAL_DAEMON 顯示本機即時監聽，@探吉與一鍵點名都不報手動錯誤', async () => {
+    expect(aiReadiness({ MUSE_LOCAL_DAEMON: 'True' }, 'muse')).toEqual({ configured: true, mode: 'local_daemon', label: '本機即時監聽' });
+    expect(aiReadiness({ MUSE_LOCAL_DAEMON: '1' }, 'muse').mode).toBe('local_daemon');
+    expect(aiReadiness({
+      MUSE_WEBHOOK_URL: MUSE_URL, MUSE_WEBHOOK_SECRET: MUSE_SECRET, MUSE_LOCAL_DAEMON: 'true',
+    }, 'muse')).toEqual({ configured: true, mode: 'webhook', label: '即時' });
+    expect(aiReadiness({
+      MUSE_API_BASE_URL: 'https://muse.example.test', MUSE_API_KEY: MUSE_API_KEY, MUSE_LOCAL_DAEMON: 'true',
+    }, 'muse')).toEqual({ configured: true, mode: 'api', label: '即時' });
+
+    const id = await create();
+    const env = { MUSE_LOCAL_DAEMON: 'true' };
+    const fetchImpl = vi.fn() as unknown as typeof fetch;
+    const posted = await post(id, { content: '@探吉 請看內容進度', senderId: 'boss' }, env, fetchImpl);
+    expect(posted.status).toBe(201);
+    const pending = ((await posted.json()) as { data: { pendingMentions: unknown[]; message: { id: string } } }).data;
+    expect(pending.pendingMentions).toEqual([{ aiId: 'muse', configured: true, mode: 'local_daemon', label: '本機即時監聽' }]);
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    const mentioned = await respond(id, { aiId: 'muse', triggerMessageId: pending.message.id }, env, fetchImpl);
+    expect(mentioned.status).toBe(202);
+    expect(await mentioned.json()).toMatchObject({ data: { status: 'dispatched', aiId: 'muse', mode: 'local_daemon', message: '已通知探吉本機監聽，約 15–25 秒內自動回覆' } });
+
+    const room = ((await (await handleGetRoom(new Request(URL_BASE + '?meeting=' + id), user, env, deps())).json()) as { data: MeetingRoomData }).data;
+    expect(room.aiStatus.muse).toEqual({ configured: true, mode: 'local_daemon', label: '本機即時監聽' });
+    expect(room.active?.messages.some((m) => m.content === '@探吉 請就目前議題提供你的看法。')).toBe(false);
+
+    const again = await create();
+    const oneClick = await respond(again, { aiId: 'muse' }, env, fetchImpl);
+    expect(oneClick.status).toBe(202);
+    expect(await oneClick.json()).toMatchObject({ data: { mode: 'local_daemon', message: '已通知探吉本機監聽，約 15–25 秒內自動回覆' } });
+    const after = ((await (await handleGetRoom(new Request(URL_BASE + '?meeting=' + again), user, env, deps())).json()) as { data: MeetingRoomData }).data;
+    expect(after.active?.messages.at(-1)).toMatchObject({ senderId: 'boss', content: '@探吉 請就目前議題提供你的看法。' });
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });

@@ -137,12 +137,56 @@ export interface MeetingMessage {
 
 export interface MeetingReceipt { memberId: string; lastReadSeq: number; lastActiveAt: string }
 
-export type AiReplyMode = 'api' | 'webhook' | 'unconfigured';
-export interface AiReadiness { configured: boolean; mode: AiReplyMode }
+export type AiReplyMode = 'api' | 'webhook' | 'unconfigured' | 'local_daemon';
+export interface AiReadiness {
+  configured: boolean;
+  mode: AiReplyMode;
+  /** 畫面與成員狀態 API 用的短標籤，不含金鑰。 */
+  label?: string;
+  /** Copilot 暫由其他模型代班時標記來源，例如 openai。 */
+  proxiedBy?: 'openai';
+}
 export type AiStatusMap = Record<MeetingAiId, AiReadiness>;
-export interface PendingMention { aiId: MeetingAiId; configured: boolean; mode: AiReplyMode }
+export interface PendingMention { aiId: MeetingAiId; configured: boolean; mode: AiReplyMode; label?: string; proxiedBy?: 'openai' }
 
-export const emptyAiStatus = (): AiStatusMap => Object.fromEntries(MEETING_AI_MEMBERS.map((m) => [m.id, { configured: false, mode: 'unconfigured' as const }])) as AiStatusMap;
+export const COPILOT_PROXY_PREFIX = '【ChatGPT 代班】';
+export const COPILOT_PROXY_LABEL = '即時（ChatGPT 代班）';
+export const MUSE_LOCAL_DAEMON_LABEL = '本機即時監聽';
+export const MUSE_LOCAL_DAEMON_HINT = '已通知探吉本機監聽，約 15–25 秒內自動回覆';
+export const MUSE_LOCAL_DAEMON_MENTION = '@探吉 請就目前議題提供你的看法。';
+export const AI_LIVE_LABEL = '即時';
+export const AI_MANUAL_LABEL = 'MCP/手動';
+
+export const emptyAiStatus = (): AiStatusMap => Object.fromEntries(MEETING_AI_MEMBERS.map((m) => [m.id, { configured: false, mode: 'unconfigured' as const, label: AI_MANUAL_LABEL }])) as AiStatusMap;
+
+/** 座位與點名按鈕上的就緒標籤。代班與本機監聽都算即時樣式。 */
+export function aiStatusLabel(status: AiReadiness | undefined): string {
+  if (status?.label) return status.label;
+  if (!status?.configured) return AI_MANUAL_LABEL;
+  if (status.mode === 'local_daemon') return MUSE_LOCAL_DAEMON_LABEL;
+  if (status.proxiedBy === 'openai') return COPILOT_PROXY_LABEL;
+  return AI_LIVE_LABEL;
+}
+
+export const isLiveAiStatus = (status: AiReadiness | undefined): boolean => Boolean(status?.configured);
+
+/** 回覆開頭還沒有代班標記時補上，避免看起來像原生 Microsoft Copilot。 */
+export function withCopilotProxyPrefix(content: string): string {
+  const trimmed = content.trim();
+  const prefixed = trimmed.startsWith(COPILOT_PROXY_PREFIX) ? trimmed : COPILOT_PROXY_PREFIX + trimmed;
+  return prefixed.length > MEETING_TEXT_MAX ? prefixed.slice(0, MEETING_TEXT_MAX) : prefixed;
+}
+
+/** 老闆點名後，該 AI 還沒有更新的發言，就算尚未回覆。 */
+export function hasUnansweredMention(messages: readonly MeetingMessage[], aiId: MeetingAiId): boolean {
+  let lastMention = 0;
+  let lastReply = 0;
+  for (const m of messages) {
+    if (m.senderId === 'boss' && mentionsMember(m.content, aiId)) lastMention = m.seq;
+    if (m.senderId === aiId) lastReply = m.seq;
+  }
+  return lastMention > lastReply;
+}
 
 export interface MeetingRoomData {
   meetings: Meeting[];
@@ -269,8 +313,8 @@ const SUMMON_NOTES: Record<MeetingAiId, string> = {
   chatgpt: '若已設定 OpenAI 金鑰，老闆 @ChatGPT 會由站內直接回覆。否則 Codex 可以用 MCP 進場；網頁版請貼上內容，再把回覆代貼回來。',
   claude: '若已設定 Anthropic 金鑰，老闆 @Claude 會由站內直接回覆。否則 Claude Code 可以用 MCP 進場；網頁版請貼上內容，再把回覆代貼回來。',
   gemini: '若已設定 Gemini 金鑰，老闆 @Gemini 會由站內直接回覆。否則 Gemini CLI 可以用 MCP 進場；網頁版請貼上內容，再把回覆代貼回來。',
-  muse: '若已設定探吉 Webhook 或 API，老闆 @探吉 會立刻叫醒或由站內回覆。否則可用 MCP 自訂連接器；還沒接好時，請貼上內容，再把回覆代貼回來。',
-  copilot: '若已設定 Copilot 服務或 API，老闆 @Copilot 會由站內直接回覆。否則要透過 Copilot Studio 接 MCP；一般對話請貼上內容，再把回覆代貼回來。',
+  muse: '若已設定探吉 Webhook 或 API，老闆 @探吉 會立刻叫醒或由站內回覆。若只開本機監聽，@探吉 後約 15–25 秒內會自動回覆。否則可用 MCP 自訂連接器；還沒接好時，請貼上內容，再把回覆代貼回來。',
+  copilot: '若已設定 Copilot 服務或 API，老闆 @Copilot 會由站內直接回覆。若改由 ChatGPT 代班，回覆會標【ChatGPT 代班】。否則要透過 Copilot Studio 接 MCP；一般對話請貼上內容，再把回覆代貼回來。',
   deepseek: 'DeepSeek 不能直接連 MCP。可按「讓 DeepSeek 發言」或 @DeepSeek，由站內 DeepSeek 讀這場會議並直接回覆。',
 };
 export const summonNote = (id: MeetingAiId): string => SUMMON_NOTES[id];
